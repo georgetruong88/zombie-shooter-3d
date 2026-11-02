@@ -40,6 +40,10 @@ namespace ZombieShooter
         public int CurrentIndex { get; private set; }
         public WeaponDef Current => Weapons[CurrentIndex];
         public bool Reloading { get; private set; }
+        /// <summary>Holds the trigger without a mouse (used by the smoke-test bot).</summary>
+        public bool AutoTrigger;
+        /// <summary>Switches to a weapon slot if it's unlocked (used by the smoke-test bot).</summary>
+        public void Select(int index) { if (index != CurrentIndex) Equip(index); }
         public float ReloadProgress => Reloading ? 1f - Mathf.Clamp01((_reloadEnd - Time.time) / Current.ReloadTime) : 0f;
         /// <summary>Effective spread in degrees (drives the dynamic crosshair).</summary>
         public float CurrentSpread => Current.Spread + _bloom + (_player.Moving ? 1.2f : 0f) + (_player.Sprinting ? 2f : 0f);
@@ -82,7 +86,7 @@ namespace ZombieShooter
             _flashLight.range = 9f;
             _flashLight.intensity = 4f;
             _flashLight.enabled = false;
-            _flashMesh = Art.Prim(PrimitiveType.Sphere, null, Vector3.zero, Vector3.one * 0.12f, Art.Mat(new Color(1f, 0.8f, 0.4f), 0f, 4f), false, "Muzzle Flash");
+            _flashMesh = Art.Prim(PrimitiveType.Sphere, null, Vector3.zero, Vector3.one * 0.05f, Art.Mat(new Color(1f, 0.6f, 0.2f), 0f, 2.5f), false, "Muzzle Flash");
             _flashMesh.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             _flashMesh.SetActive(false);
 
@@ -164,7 +168,7 @@ namespace ZombieShooter
             var w = Current;
             if (Input.GetKeyDown(KeyCode.R)) StartReload();
 
-            bool trigger = w.Auto ? Input.GetMouseButton(0) : Input.GetMouseButtonDown(0);
+            bool trigger = (w.Auto ? Input.GetMouseButton(0) : Input.GetMouseButtonDown(0)) || AutoTrigger;
             if (trigger && !Reloading && Time.time >= _nextFire && _switchT > 0.6f)
             {
                 if (w.Mag > 0) Fire(w);

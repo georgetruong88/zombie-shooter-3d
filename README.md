@@ -20,6 +20,17 @@ Build a standalone player from the menu **Zombie Shooter → Build Linux / Build
 ./Builds/Linux/DeadZone.x86_64
 ```
 
+## Headless smoke test
+
+`tools/smoke.sh [seconds] [WxH]` runs the Linux build in a private Xvfb display with a bot. The bot aims at the nearest zombie's head, fires, and switches guns. The script logs a status line every 2 s and saves screenshots to `Builds/smoke/`.
+Use `SMOKE_ARGS=-passive tools/smoke.sh 60` to check zombie pathing and melee: the bot never fires, and god mode keeps HP at 1 or above.
+
+Last verified on 2026-11-02 in Xvfb with llvmpipe at 640×360, running 55–90 FPS with 0 exceptions:
+- **Active run, 120 s:** reached wave 4 with 33 kills and the shotgun unlocked at wave 3.
+- **Passive run, 60 s:** all 8 wave-1 zombies walked about 39 m through cover to the player and hit for melee damage.
+
+Player flags: `-smoketest`, `-smoketime N`, `-god`, `-lowgfx` (no shadows, 2 pixel lights), `-passive`.
+
 ## Controls
 
 | Key | Action |
@@ -62,8 +73,9 @@ Build a standalone player from the menu **Zombie Shooter → Build Linux / Build
 | `Hud.cs` | OnGUI HUD and menus |
 | `Sfx.cs` | all sound effects synthesised at startup (gunshots, groans, wind, etc.) |
 | `Art.cs` | material cache, primitive helpers, debris particles, flicker light |
-| `Editor/ProjectSetup.cs` | creates and registers the main scene, makes sure the legacy Input Manager is enabled |
+| `Editor/ProjectSetup.cs` | creates the main scene and the `Resources` template materials (these keep Standard/Sprites shaders in builds), registers the scene, makes sure the legacy Input Manager is enabled |
 | `Editor/BuildScript.cs` | menu/CLI builds |
+| `SmokeTest.cs` | `-smoketest` bot for headless gameplay checks |
 
 Uses the Built-in Render Pipeline and legacy `UnityEngine.Input`, with no package dependencies beyond the built-in modules.
 If the console says *"You are trying to read Input using the UnityEngine.Input class…"*, set

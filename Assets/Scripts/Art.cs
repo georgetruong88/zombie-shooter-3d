@@ -9,23 +9,24 @@ namespace ZombieShooter
     /// </summary>
     public static class Art
     {
-        static Material _lit;       // Built-in "Default-Material" (Standard shader), used as the template for every lit material
-        static Material _unlit;     // Additive-ish unlit material for tracers
+        // Template materials live in Assets/Resources (created by Editor/ProjectSetup). Shipping them as assets is
+        // what makes Unity include the Standard / Sprites shaders (and the emission variant) in player builds;
+        // materials created purely at runtime would render magenta.
+        static Material _lit, _litEmissive, _unlit;
         static readonly Dictionary<string, Material> Cache = new Dictionary<string, Material>();
 
-        /// <summary>Template lit material, borrowed from a throwaway primitive so the Standard shader is never stripped from builds.</summary>
-        static Material Lit
+        /// <summary>Loads a template from Resources, falling back to the primitive default material (fine in the editor).</summary>
+        static Material Template(ref Material slot, string resource)
         {
-            get
+            if (slot != null) return slot;
+            slot = Resources.Load<Material>(resource);
+            if (slot == null)
             {
-                if (_lit == null)
-                {
-                    var tmp = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                    _lit = tmp.GetComponent<Renderer>().sharedMaterial;
-                    Object.DestroyImmediate(tmp);
-                }
-                return _lit;
+                var tmp = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                slot = tmp.GetComponent<Renderer>().sharedMaterial;
+                Object.DestroyImmediate(tmp);
             }
+            return slot;
         }
 
         /// <summary>Cached lit material of a given color. emission &gt; 0 makes it glow (lamps, eyes, fire).</summary>
@@ -34,7 +35,8 @@ namespace ZombieShooter
             string key = ColorUtility.ToHtmlStringRGBA(color) + "|" + smoothness.ToString("0.00") + "|" + emission.ToString("0.00");
             if (Cache.TryGetValue(key, out var cached) && cached != null) return cached;
 
-            var m = new Material(Lit) { color = color, name = "Mat_" + key };
+            var template = emission > 0f ? Template(ref _litEmissive, "ZS_LitEmissive") : Template(ref _lit, "ZS_Lit");
+            var m = new Material(template) { color = color, name = "Mat_" + key };
             m.SetFloat("_Glossiness", smoothness);
             if (emission > 0f)
             {
@@ -53,8 +55,12 @@ namespace ZombieShooter
             {
                 if (_unlit == null)
                 {
-                    var shader = Shader.Find("Sprites/Default");
-                    _unlit = shader != null ? new Material(shader) : Mat(Color.yellow, 0f, 2f);
+                    _unlit = Resources.Load<Material>("ZS_Tracer");
+                    if (_unlit == null)
+                    {
+                        var shader = Shader.Find("Sprites/Default");
+                        _unlit = shader != null ? new Material(shader) : Mat(Color.yellow, 0f, 2f);
+                    }
                 }
                 return _unlit;
             }

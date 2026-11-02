@@ -29,8 +29,7 @@ namespace ZombieShooter
         /// <summary>True when gameplay input should be read (playing, cursor captured, not the click that captured it).</summary>
         public bool InputActive =>
             (State == GameState.Playing || State == GameState.Intermission)
-            && Cursor.lockState == CursorLockMode.Locked
-            && Time.unscaledTime > _lockedAt + 0.15f;
+            && (SmokeTest.Active || (Cursor.lockState == CursorLockMode.Locked && Time.unscaledTime > _lockedAt + 0.15f));
 
         const string HighScoreKey = "ZombieShooter.HighScore";
         const float IntermissionTime = 8f;
@@ -62,6 +61,7 @@ namespace ZombieShooter
 
             DisableSceneCameras();
             BuildWorld();
+            SmokeTest.AttachIfRequested(this);
         }
 
         /// <summary>A default Unity scene ships with a camera and light; ours replace them.</summary>
@@ -87,7 +87,7 @@ namespace ZombieShooter
 
         // ------------------------------------------------------------------ state changes
 
-        void StartGame()
+        public void StartGame()
         {
             Wave = 0; Score = 0; Kills = 0; Headshots = 0;
             LockCursor();
@@ -180,7 +180,7 @@ namespace ZombieShooter
 
         void OnApplicationFocus(bool focus)
         {
-            if (!focus && (State == GameState.Playing || State == GameState.Intermission)) Pause();
+            if (!focus && !SmokeTest.Active && (State == GameState.Playing || State == GameState.Intermission)) Pause();
         }
 
         // ------------------------------------------------------------------ loop

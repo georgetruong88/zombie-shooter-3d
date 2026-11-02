@@ -53,6 +53,17 @@ namespace ZombieShooter
             _yaw = transform.eulerAngles.y;
         }
 
+        /// <summary>Points the view at a world position (smoke-test bot aim).</summary>
+        public void AimAt(Vector3 point)
+        {
+            var d = point - Head.position;
+            _yaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
+            _pitch = Mathf.Clamp(-Mathf.Atan2(d.y, new Vector2(d.x, d.z).magnitude) * Mathf.Rad2Deg, -85f, 85f);
+        }
+
+        /// <summary>Smoke-test god mode: damage is still shown but health never drops below 1.</summary>
+        public bool God;
+
         /// <summary>Kicks the view upward (weapon recoil); recovers automatically.</summary>
         public void AddRecoil(float degrees) => _recoil = Mathf.Min(_recoil + degrees, 12f);
 
@@ -62,7 +73,7 @@ namespace ZombieShooter
         public void TakeDamage(float amount)
         {
             if (Dead) return;
-            Health = Mathf.Max(0f, Health - amount);
+            Health = Mathf.Max(God ? 1f : 0f, Health - amount);
             Shake(0.12f);
             _voice.pitch = Random.Range(0.9f, 1.1f);
             _voice.PlayOneShot(Sfx.Hurt, 0.9f);

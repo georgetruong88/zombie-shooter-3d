@@ -26,6 +26,7 @@ namespace ZombieShooter.EditorTools
         {
             if (EditorApplication.isPlayingOrWillChangePlaymode) return;
             EnsureLegacyInput();
+            EnsureMaterials();
             if (!File.Exists(ScenePath)) CreateMainScene();
             EnsureBuildSettings();
 
@@ -43,6 +44,35 @@ namespace ZombieShooter.EditorTools
             new GameObject("GameManager").AddComponent<GameManager>();
             EditorSceneManager.SaveScene(scene, ScenePath);
             Debug.Log("[ZombieShooter] Created " + ScenePath);
+        }
+
+        /// <summary>
+        /// Template materials in Assets/Resources. Art.cs clones them at runtime; their presence in the build is what
+        /// keeps the Standard shader (plain + _EMISSION variant) and Sprites/Default from being stripped.
+        /// </summary>
+        public static void EnsureMaterials()
+        {
+            Directory.CreateDirectory("Assets/Resources");
+            CreateMaterial("Assets/Resources/ZS_Lit.mat", "Standard", false);
+            CreateMaterial("Assets/Resources/ZS_LitEmissive.mat", "Standard", true);
+            CreateMaterial("Assets/Resources/ZS_Tracer.mat", "Sprites/Default", false);
+        }
+
+        static void CreateMaterial(string path, string shaderName, bool emissive)
+        {
+            if (File.Exists(path)) return;
+            var shader = Shader.Find(shaderName);
+            if (shader == null) { Debug.LogError("[ZombieShooter] Shader not found: " + shaderName); return; }
+            var m = new Material(shader);
+            if (emissive)
+            {
+                m.EnableKeyword("_EMISSION");
+                m.SetColor("_EmissionColor", Color.white);
+                m.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+            }
+            AssetDatabase.CreateAsset(m, path);
+            AssetDatabase.SaveAssets();
+            Debug.Log("[ZombieShooter] Created " + path);
         }
 
         static void EnsureBuildSettings()

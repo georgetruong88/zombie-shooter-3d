@@ -18,6 +18,7 @@ namespace ZombieShooter.EditorTools
 
         static void Build(BuildTarget target, string path)
         {
+            ProjectSetup.EnsureMaterials();
             if (!System.IO.File.Exists(ProjectSetup.ScenePath)) ProjectSetup.CreateMainScene();
             PlayerSettings.productName = "Dead Zone";
             PlayerSettings.companyName = "georgetruong88";

@@ -162,12 +162,13 @@ namespace ZombieShooter
             var wood = Art.Mat(new Color(0.42f, 0.29f, 0.16f), 0.05f);
             var dark = Art.Mat(new Color(0.3f, 0.2f, 0.1f), 0.05f);
             int n = Random.Range(1, 4);
+            float top = 0f;   // stack height so far: each crate sits on the one below
             for (int i = 0; i < n; i++)
             {
-                float s = Random.Range(1f, 1.4f);
-                var off = i == 0 ? Vector3.zero : new Vector3(Random.Range(-0.2f, 0.2f), 0, Random.Range(-0.2f, 0.2f));
-                float y = i == 0 ? s / 2f : 0f;
-                if (i > 0) y = 1.2f * i + s / 2f - 0.1f * i;
+                float s = Random.Range(1f, 1.4f) * (i == 0 ? 1f : 0.85f);
+                var off = i == 0 ? Vector3.zero : new Vector3(Random.Range(-0.15f, 0.15f), 0, Random.Range(-0.15f, 0.15f));
+                float y = top + s / 2f;
+                top += s;
                 var c = Art.Box(root, pos + off + Vector3.up * y, Vector3.one * s, i % 2 == 0 ? wood : dark, true, "Crate");
                 c.transform.rotation = Quaternion.Euler(0, Random.Range(0f, 90f), 0);
             }
