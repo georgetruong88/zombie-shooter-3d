@@ -9,12 +9,21 @@ namespace ZombieShooter
     /// </summary>
     public class GameManager : MonoBehaviour
     {
-        public enum GameState { Title, Bestiary, Playing, Intermission, Paused, GameOver }
+        public enum GameState { Title, Bestiary, Playing, Intermission, Paused, GameOver, Victory }
 
         public static GameManager I { get; private set; }
 
         public GameState State { get; private set; } = GameState.Title;
+        /// <summary>Effective difficulty wave (level * 2 + wave on this map): drives zombie stats and gun unlocks.</summary>
         public int Wave { get; private set; }
+        /// <summary>Wave number on the current map, 1..Levels.WavesPerLevel (the Butcher comes on the last).</summary>
+        public int LocalWave { get; private set; }
+        public int LevelIndex { get; private set; }
+        public LevelDef Level => Levels.All[LevelIndex];
+        /// <summary>Highest map index unlocked (saved).</summary>
+        public int Unlocked { get; private set; }
+        const string UnlockKey = "ZombieShooter.Unlocked", LevelKey = "ZombieShooter.Level";
+        bool _advanceLevel;
         public int Score { get; private set; }
         public int Kills { get; private set; }
         public int Headshots { get; private set; }
@@ -75,6 +84,12 @@ namespace ZombieShooter
             reverb.maxDistance = 400f;
 
             DisableSceneCameras();
+            Unlocked = Mathf.Clamp(PlayerPrefs.GetInt(UnlockKey, 0), 0, Levels.All.Length - 1);
+            LevelIndex = Mathf.Clamp(PlayerPrefs.GetInt(LevelKey, 0), 0, Unlocked);
+            var cli = System.Environment.GetCommandLineArgs();
+            int li = System.Array.IndexOf(cli, "-level");
+            if (li >= 0 && li + 1 < cli.Length && int.TryParse(cli[li + 1], out var lv))
+                LevelIndex = Mathf.Clamp(lv, 0, Levels.All.Length - 1);   // testing: any map
             BuildWorld();
             SmokeTest.AttachIfRequested(this);
         }
@@ -114,17 +129,18 @@ namespace ZombieShooter
         void BuildWorld()
         {
             _world = new GameObject("World").transform;
-            _spawns = Arena.Build(_world);
+            var built = Arena.Build(_world, Level);
+            _spawns = built.Spawns;
             Physics.SyncTransforms();
             Arena.BakeNavMesh();
 
             var p = new GameObject("Player");
             p.transform.SetParent(_world);
-            p.transform.position = new Vector3(0, 1.0f, 0);
+            p.transform.position = built.PlayerStart + Vector3.up;
             p.AddComponent<CharacterController>();
             Player = p.AddComponent<PlayerController>();
             Weapons = p.AddComponent<WeaponSystem>();
-            PostFX.Setup(Player.Cam, _world, LowGraphics);
+            PostFX.Setup(Player.Cam, _world, LowGraphics, Level.Temperature);
         }
 
         // ------------------------------------------------------------------ state changes
@@ -136,12 +152,13 @@ namespace ZombieShooter
 
         public void StartGame()
         {
-            Wave = 0; Score = 0; Kills = 0; Headshots = 0;
+            Wave = 0; LocalWave = 0; Score = 0; Kills = 0; Headshots = 0;
+            _advanceLevel = false;
             LockCursor();
             // -startwave N (testing / jumping straight to the boss at 5).
             var args = System.Environment.GetCommandLineArgs();
             int i = System.Array.IndexOf(args, "-startwave");
-            int start = i >= 0 && i + 1 < args.Length && int.TryParse(args[i + 1], out var n) ? Mathf.Max(1, n) : 1;
+            int start = i >= 0 && i + 1 < args.Length && int.TryParse(args[i + 1], out var n) ? Mathf.Clamp(n, 1, Levels.WavesPerLevel) : 1;
             BeginWave(start);
         }
 
@@ -219,53 +236,66 @@ namespace ZombieShooter
 
         void BeginWave(int n)
         {
-            Wave = n;
+            LocalWave = n;
+            Wave = LevelIndex * 2 + n;   // toughness/unlocks climb gently across maps (max 15 on the rooftop)
             State = GameState.Playing;
-            _toSpawn = 5 + n * 3;
-            _bossPending = n % 5 == 0;
+            _toSpawn = 6 + n * 3 + LevelIndex * 2;   // horde size: mostly this map's wave, a little per map
+            _bossPending = n == Levels.WavesPerLevel;
             _spawnT = 1.5f;
             // Distant horde roar (recorded) under the synthesized horn.
             var horde = Sfx.Pick("wave_horde");
             if (horde != null) _sting.PlayOneShot(horde, 0.55f);
             _sting.PlayOneShot(Sfx.WaveStart, horde != null ? 0.5f : 0.9f);
 
-            var unlocked = Weapons.UnlockForWave(n);
+            var unlocked = Weapons.UnlockForWave(Wave);
             if (unlocked != null)
             {
-                Hud.Banner("WAVE " + n, unlocked.Name + " UNLOCKED  —  press " + (Weapons.Weapons.IndexOf(unlocked) + 1));
+                Hud.Banner(WaveTitle(n), unlocked.Name + " UNLOCKED  —  press " + (Weapons.Weapons.IndexOf(unlocked) + 1));
                 _sting.PlayOneShot(Sfx.Unlock, 0.8f);
             }
-            else Hud.Banner("WAVE " + n, _bossPending ? "THE BUTCHER IS COMING..." : ZombiesRemaining + " ZOMBIES");
+            else Hud.Banner(WaveTitle(n), _bossPending ? "THE BUTCHER IS COMING..." : n == 1 ? Level.Tagline : ZombiesRemaining + " ZOMBIES");
         }
 
-        void WaveCleared()
+        string WaveTitle(int n) => n == 1 ? Level.Name : "WAVE " + n + " / " + Levels.WavesPerLevel;
+
+        /// <summary>Map cleared: unlock the next one (saved) and move there after the break, or win.</summary>
+        void LevelComplete()
         {
-            int bonus = 250 * Wave;
+            int bonus = 2000 * (LevelIndex + 1);
             Score += bonus;
-            State = GameState.Intermission;
-            IntermissionLeft = IntermissionTime;
-            Weapons.AddAmmo(0.25f);
-            Player.Heal(15f);
-            Hud.Banner("WAVE " + Wave + " CLEARED", "+" + bonus + " BONUS   +AMMO   +15 HP");
-        }
-
-        public void GameOver()
-        {
-            if (State == GameState.GameOver) return;
-            State = GameState.GameOver;
-            _gameOverAt = Time.unscaledTime;
-            if (Score > HighScore)
+            int next = LevelIndex + 1;
+            if (next >= Levels.All.Length)
             {
-                HighScore = Score;
-                PlayerPrefs.SetInt(HighScoreKey, HighScore);
-                PlayerPrefs.Save();
+                State = GameState.Victory;
+                _gameOverAt = Time.unscaledTime;
+                SaveHighScore();
+                UnlockCursor();
+                return;
             }
-            var jingle = Sfx.Pick("game_over");
-            if (jingle != null) _sting.PlayOneShot(jingle, 0.7f);
-            UnlockCursor();
+            if (next > Unlocked)
+            {
+                Unlocked = next;
+                if (!SmokeTest.Active) { PlayerPrefs.SetInt(UnlockKey, Unlocked); PlayerPrefs.Save(); }   // bots don't earn your progress
+            }
+            State = GameState.Intermission;
+            IntermissionLeft = 10f;
+            _advanceLevel = true;
+            Hud.Banner(Level.Name + " CLEARED", "+" + bonus + "   NEXT: " + Levels.All[next].Name, 6f);
         }
 
-        void Restart()
+        /// <summary>Travel to the next map, keeping score and kills.</summary>
+        void AdvanceLevel()
+        {
+            _advanceLevel = false;
+            LevelIndex++;
+            if (!SmokeTest.Active) PlayerPrefs.SetInt(LevelKey, LevelIndex);
+            RebuildWorld();
+            LockCursor();
+            BeginWave(1);
+        }
+
+        /// <summary>Tear down and rebuild the world for the current map.</summary>
+        void RebuildWorld()
         {
             Time.timeScale = 1f;
             // Deactivate first so nothing in the old world updates during this frame, then destroy it.
@@ -276,6 +306,53 @@ namespace ZombieShooter
             CurrentBoss = null;
             Decals.Clear();
             BuildWorld();
+        }
+
+        /// <summary>Title screen: step through unlocked maps (the scenery behind the title changes with it).</summary>
+        void SelectLevel(int delta)
+        {
+            int n = Mathf.Clamp(LevelIndex + delta, 0, Unlocked);
+            if (n == LevelIndex) return;
+            LevelIndex = n;
+            PlayerPrefs.SetInt(LevelKey, LevelIndex);
+            RebuildWorld();
+        }
+
+        void SaveHighScore()
+        {
+            if (Score <= HighScore || SmokeTest.Active) return;   // bot runs never touch your best score
+            HighScore = Score;
+            PlayerPrefs.SetInt(HighScoreKey, HighScore);
+            PlayerPrefs.Save();
+        }
+
+        void WaveCleared()
+        {
+            if (LocalWave >= Levels.WavesPerLevel) { LevelComplete(); return; }
+            int bonus = 250 * Wave;
+            Score += bonus;
+            State = GameState.Intermission;
+            IntermissionLeft = IntermissionTime;
+            Weapons.AddAmmo(0.25f);
+            Player.Heal(15f);
+            Hud.Banner("WAVE " + LocalWave + " CLEARED", "+" + bonus + " BONUS   +AMMO   +15 HP");
+        }
+
+        public void GameOver()
+        {
+            if (State == GameState.GameOver) return;
+            State = GameState.GameOver;
+            _gameOverAt = Time.unscaledTime;
+            SaveHighScore();
+            var jingle = Sfx.Pick("game_over");
+            if (jingle != null) _sting.PlayOneShot(jingle, 0.7f);
+            UnlockCursor();
+        }
+
+        /// <summary>After death: replay the current map from wave 1 (score resets).</summary>
+        void Restart()
+        {
+            RebuildWorld();
             StartGame();
         }
 
@@ -321,6 +398,8 @@ namespace ZombieShooter
             switch (State)
             {
                 case GameState.Title:
+                    if (Input.GetKeyDown(KeyCode.LeftArrow) || Input.GetKeyDown(KeyCode.A)) SelectLevel(-1);
+                    if (Input.GetKeyDown(KeyCode.RightArrow) || Input.GetKeyDown(KeyCode.D)) SelectLevel(1);
                     if (Input.GetKeyDown(KeyCode.B)) EnterBestiary();
                     else if (Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.Space)) StartGame();
                     break;
@@ -345,6 +424,14 @@ namespace ZombieShooter
                     if (Input.GetKeyDown(KeyCode.Q)) Application.Quit();
                     break;
 
+                case GameState.Victory:
+                    if (Time.unscaledTime - _gameOverAt > 2f && (Input.GetKeyDown(KeyCode.R) || Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.Return)))
+                    {
+                        RebuildWorld();
+                        State = GameState.Title;
+                    }
+                    break;
+
                 case GameState.GameOver:
                     if (Time.unscaledTime - _gameOverAt > 1.5f && (Input.GetKeyDown(KeyCode.R) || Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.Return)))
                         Restart();
@@ -357,11 +444,15 @@ namespace ZombieShooter
             if (State == GameState.Intermission)
             {
                 IntermissionLeft -= dt;
-                if (IntermissionLeft <= 0f) BeginWave(Wave + 1);
+                if (IntermissionLeft <= 0f)
+                {
+                    if (_advanceLevel) AdvanceLevel();
+                    else BeginWave(LocalWave + 1);
+                }
                 return;
             }
 
-            int maxAlive = Mathf.Min(8 + Wave * 2, 28);
+            int maxAlive = Mathf.Min(8 + Wave * 2, Level.HalfX < 20f ? 18 : 28);   // small rooftop: fewer at once
             if (_toSpawn > 0)
             {
                 _spawnT -= dt;
@@ -381,9 +472,12 @@ namespace ZombieShooter
             if (_bossPending) { kind = ZombieKind.Boss; _bossPending = false; }
             else
             {
-                float runner = Wave >= 2 ? Mathf.Min(0.35f, 0.08f * Wave) : 0f;
-                float crawler = Wave >= 3 ? Mathf.Min(0.2f, 0.05f * Wave) : 0f;
-                float brute = Wave >= 4 ? Mathf.Min(0.15f, 0.03f * Wave) : 0f;
+                var lv = Level;
+                float runner = Wave >= 2 ? Mathf.Min(0.35f, 0.08f * Wave) * lv.RunnerWeight : 0f;
+                float crawler = Wave >= 3 ? Mathf.Min(0.2f, 0.05f * Wave) * lv.CrawlerWeight : 0f;
+                float brute = Wave >= 4 ? Mathf.Min(0.15f, 0.03f * Wave) * lv.BruteWeight : 0f;
+                float sum = runner + crawler + brute;
+                if (sum > 0.85f) { runner *= 0.85f / sum; crawler *= 0.85f / sum; brute *= 0.85f / sum; }   // keep some walkers
                 float r = Random.value;
                 kind = r < brute ? ZombieKind.Brute
                      : r < brute + runner ? ZombieKind.Runner
@@ -412,13 +506,24 @@ namespace ZombieShooter
                     if (dot > best) { best = dot; pos = c; }
                 }
                 CurrentBoss = Zombie.Spawn(kind, pos, Wave, _world);
+                CurrentBoss.ScaleHealth(Level.BossHealthMultiplier * (SmokeTest.WeakZombies ? 0.1f : 1f));
                 Hud.Banner("THE BUTCHER", "HAS RISEN", 4f);
                 Arena.FlickerLamps(3f);
                 Player.Shake(0.2f);
                 return;
             }
             var jitter = Random.insideUnitCircle * 1.5f;
-            Zombie.Spawn(kind, pos + new Vector3(jitter.x, 0, jitter.y), Wave, _world);
+            // Map flavour: favour certain Asset Store bodies (doctors at the hospital, workers on site).
+            int stock = -2;
+            var roster = ZombieRoster.Instance;
+            if (kind == ZombieKind.Walker && roster != null && Level.PreferredBodies != null && Random.value < Level.PreferredChance)
+            {
+                string want = Level.PreferredBodies[Random.Range(0, Level.PreferredBodies.Length)];
+                int idx = System.Array.FindIndex(roster.Bodies, b => b.Name == want);
+                if (idx >= 0) stock = idx;
+            }
+            var spawned = Zombie.Spawn(kind, pos + new Vector3(jitter.x, 0, jitter.y), Wave, _world, stock: stock);
+            if (SmokeTest.WeakZombies) spawned.ScaleHealth(0.1f);
         }
 
         /// <summary>Scoring + drops when any zombie dies.</summary>
@@ -436,7 +541,7 @@ namespace ZombieShooter
             Hud.Popup((headshot ? "HEADSHOT  +" : "+") + pts, headshot ? new Color(1f, 0.35f, 0.25f) : Color.white);
 
             // Big zombies always drop something; regular ones sometimes. Favour ammo when the current gun is low.
-            float chance = z.Kind == ZombieKind.Walker ? 0.14f : z.Kind == ZombieKind.Runner || z.Kind == ZombieKind.Crawler ? 0.18f : 1f;
+            float chance = (z.Kind == ZombieKind.Walker ? 0.14f : z.Kind == ZombieKind.Runner || z.Kind == ZombieKind.Crawler ? 0.18f : 0f) * Level.PickupMultiplier;   // big ones: see below
             if (Random.value < chance)
             {
                 var w = Weapons.Current;
@@ -445,6 +550,13 @@ namespace ZombieShooter
                 var kind = hurt && !lowAmmo ? PickupKind.Health : lowAmmo && !hurt ? PickupKind.Ammo
                          : Random.value < 0.5f ? PickupKind.Health : PickupKind.Ammo;
                 Pickup.Drop(kind, z.transform.position, _world);
+            }
+            // Big kills pay for themselves: brutes and the Butcher leave both health and ammo.
+            if (z.Kind == ZombieKind.Brute || z.Kind == ZombieKind.Boss)
+            {
+                var side = Vector3.Cross(Vector3.up, (z.transform.position - Player.transform.position).normalized) * 1.2f;
+                Pickup.Drop(PickupKind.Health, z.transform.position + side, _world);
+                Pickup.Drop(PickupKind.Ammo, z.transform.position - side, _world);
             }
         }
     }

@@ -5,39 +5,94 @@ using UnityEngine.AI;
 namespace ZombieShooter
 {
     /// <summary>
-    /// Builds the night-time parking-lot arena: PBR asphalt ground and concrete perimeter walls,
-    /// wrecked cars, an abandoned police cruiser with flashing lights, shipping containers, dumpsters,
-    /// trash, tyre piles, chain-link barriers, burning barrels and sodium street lamps.
-    /// Returns the zombie spawn points.
+    /// Builds a level (see <see cref="Levels"/>): atmosphere (fog, ambient, moon/sun), ground and perimeter walls,
+    /// then the level's own layout, which uses the prop toolkit below (wrecked cars, police cruiser with strobes,
+    /// containers, dumpsters, burning barrels, sodium lamps, building facades, crates, scaffolding...).
+    /// Also bakes the NavMesh the zombies path on.
     /// </summary>
     public static class Arena
     {
-        public const float Half = 40f;        // arena is 80 x 80 m
-        const float ObstacleRadius = 31f;     // keep cover away from the spawn ring so zombies never rise inside a car
-        public static readonly Color FogColor = new Color(0.045f, 0.05f, 0.065f);
+        public static Color FogColor { get; private set; } = new Color(0.045f, 0.05f, 0.065f);
+        public static LevelDef Current { get; private set; }
 
         static readonly List<Light> Lamps = new List<Light>();
         static NavMeshDataInstance _nav;
+        static Bounds _area = new Bounds(Vector3.zero, new Vector3(90f, 20f, 90f));
+
+        public class Built
+        {
+            public List<Vector3> Spawns;
+            public Vector3 PlayerStart;
+        }
+
+        public static Built Build(Transform root, LevelDef lvl)
+        {
+            Lamps.Clear();
+            Current = lvl;
+            // Deterministic layout per level, then restore randomness for gameplay.
+            var oldState = Random.state;
+            Random.InitState(lvl.Seed);
+
+            ApplyAtmosphere(lvl);
+            _area = new Bounds(Vector3.zero, new Vector3(lvl.HalfX * 2f + 10f, 20f, lvl.HalfZ * 2f + 10f));
+            var ctx = new LevelContext(root, lvl);
+            Ground(root, lvl.HalfX + 5f, lvl.HalfZ + 5f, lvl.GroundMaterial, lvl.GroundTint);
+            if (lvl.WallHeight > 0f) Walls(root, lvl.HalfX, lvl.HalfZ, lvl.WallHeight);
+            lvl.Layout(ctx);
+            SkyLight(root, lvl);
+            if (ctx.Spawns.Count == 0) ctx.PerimeterSpawns(16, 3f);
+
+            Random.state = oldState;
+            return new Built { Spawns = ctx.Spawns, PlayerStart = ctx.PlayerStart };
+        }
+
+        /// <summary>Editor scene setup: the first level's atmosphere (keeps fog shader variants in builds).</summary>
+        public static void ApplyAtmosphere() => ApplyAtmosphere(Levels.All[0]);
+
+        public static void ApplyAtmosphere(LevelDef l)
+        {
+            FogColor = l.FogColor;
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.ExponentialSquared;
+            RenderSettings.fogDensity = l.FogDensity;
+            RenderSettings.fogColor = l.FogColor;
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = l.AmbientSky;
+            RenderSettings.ambientEquatorColor = l.AmbientEquator;
+            RenderSettings.ambientGroundColor = l.AmbientGround;
+            RenderSettings.skybox = null;
+        }
+
+        /// <summary>Moonlight (or a low dawn sun) with soft shadows.</summary>
+        static void SkyLight(Transform root, LevelDef l)
+        {
+            var sky = new GameObject("Sky Light").AddComponent<Light>();
+            sky.transform.SetParent(root);
+            sky.type = LightType.Directional;
+            sky.color = l.SkyColor;
+            sky.intensity = l.SkyIntensity;
+            sky.shadows = LightShadows.Soft;
+            sky.shadowStrength = 0.85f;
+            sky.transform.rotation = Quaternion.Euler(l.SkyEuler);
+        }
 
         /// <summary>
-        /// Bakes a NavMesh over the arena from its colliders (ground, walls, cars, containers, props) so zombies
-        /// can path around cover instead of getting trapped in corners. Call after the props exist and before
-        /// any dynamic colliders (player, zombies) are spawned.
+        /// Bakes a NavMesh over the level from its colliders so zombies path around cover instead of getting
+        /// trapped in corners. Call after the props exist and before any dynamic colliders are spawned.
         /// </summary>
         public static void BakeNavMesh()
         {
             if (_nav.valid) NavMesh.RemoveNavMeshData(_nav);
-            var bounds = new Bounds(Vector3.zero, new Vector3(Half * 2f + 10f, 20f, Half * 2f + 10f));
             var sources = new List<NavMeshBuildSource>();
-            NavMeshBuilder.CollectSources(bounds, ~0, NavMeshCollectGeometry.PhysicsColliders, 0, new List<NavMeshBuildMarkup>(), sources);
+            NavMeshBuilder.CollectSources(_area, ~0, NavMeshCollectGeometry.PhysicsColliders, 0, new List<NavMeshBuildMarkup>(), sources);
             var settings = NavMesh.GetSettingsByID(0);
             settings.agentRadius = 0.45f;
             settings.agentHeight = 1.8f;
             settings.agentClimb = 0.4f;
             settings.agentSlope = 45f;
-            var data = NavMeshBuilder.BuildNavMeshData(settings, sources, bounds, Vector3.zero, Quaternion.identity);
+            var data = NavMeshBuilder.BuildNavMeshData(settings, sources, _area, Vector3.zero, Quaternion.identity);
             _nav = NavMesh.AddNavMeshData(data);
-            Debug.Log($"[Arena] NavMesh baked from {sources.Count} sources, valid={_nav.valid}");
+            Debug.Log($"[Arena] {Current?.Name}: NavMesh baked from {sources.Count} sources, valid={_nav.valid}");
         }
 
         /// <summary>Street lamps stutter (dim/flash) for a few seconds, e.g. when the Butcher rises.</summary>
@@ -47,133 +102,78 @@ namespace ZombieShooter
                 if (l != null) l.gameObject.AddComponent<LampStutter>().Duration = seconds * Random.Range(0.8f, 1.2f);
         }
 
-        public static List<Vector3> Build(Transform root)
-        {
-            Lamps.Clear();
-            // Deterministic layout every run, then restore randomness for gameplay.
-            var oldState = Random.state;
-            Random.InitState(1337);
+        // ------------------------------------------------------------------ materials
 
-            ApplyAtmosphere();
-            BuildGround(root);
-            BuildWalls(root);
-
-            var placed = new List<Vector3> { Vector3.zero };  // keep the player start clear
-
-            // Big cover first, then clutter.
-            for (int i = 0; i < 3; i++) if (TryPlace(placed, 9f, out var p)) Models.Prop("Props/container", root, p, Random.Range(0, 4) * 90f + Random.Range(-8f, 8f), fit: 6.1f);
-            if (TryPlace(placed, 8f, out var cop)) PoliceCar(root, cop, Random.Range(0f, 360f));
-            for (int i = 0; i < 8; i++) if (TryPlace(placed, 6f, out var p)) Models.Prop("Props/broken_car", root, p, Random.Range(0f, 360f), fit: 4.7f);
-            for (int i = 0; i < 4; i++) if (TryPlace(placed, 5f, out var p)) DumpsterCluster(root, p, Random.Range(0f, 360f));
-            for (int i = 0; i < 9; i++) if (TryPlace(placed, 4f, out var p)) Models.Prop("Props/barrier_fence", root, p, Random.Range(0f, 180f), fit: 3.6f);
-            for (int i = 0; i < 6; i++) if (TryPlace(placed, 3f, out var p)) Models.Prop("Props/tires", root, p, Random.Range(0f, 360f), fit: 1.6f);
-            for (int i = 0; i < 6; i++) if (TryPlace(placed, 3f, out var p)) BurningBarrel(root, p);
-
-            // Street lamps in a ring so the lot is evenly (dimly) lit.
-            for (int i = 0; i < 6; i++)
-            {
-                float a = i * Mathf.PI * 2f / 6f + 0.3f;
-                StreetLight(root, new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * 20f, a);
-            }
-
-            // Moonlight.
-            var moon = new GameObject("Moon").AddComponent<Light>();
-            moon.transform.SetParent(root);
-            moon.type = LightType.Directional;
-            moon.color = new Color(0.55f, 0.65f, 0.95f);
-            moon.intensity = 0.35f;
-            moon.shadows = LightShadows.Soft;
-            moon.shadowStrength = 0.85f;
-            moon.transform.rotation = Quaternion.Euler(42f, -30f, 0f);
-
-            // Spawn ring just inside the walls.
-            var spawns = new List<Vector3>();
-            for (int i = 0; i < 16; i++)
-            {
-                float a = i * Mathf.PI * 2f / 16f;
-                var dir = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
-                float scale = (Half - 3f) / Mathf.Max(Mathf.Abs(dir.x), Mathf.Abs(dir.z));
-                spawns.Add(dir * scale);
-            }
-
-            Random.state = oldState;
-            return spawns;
-        }
-
-        /// <summary>Fog, ambient light and skybox. Also saved into the scene by the editor setup script so builds keep fog shaders.</summary>
-        public static void ApplyAtmosphere()
-        {
-            RenderSettings.fog = true;
-            RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogDensity = 0.034f;
-            RenderSettings.fogColor = FogColor;
-            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-            RenderSettings.ambientSkyColor = new Color(0.09f, 0.11f, 0.17f);
-            RenderSettings.ambientEquatorColor = new Color(0.06f, 0.065f, 0.08f);
-            RenderSettings.ambientGroundColor = new Color(0.03f, 0.03f, 0.035f);
-            RenderSettings.skybox = null;
-        }
-
-        /// <summary>Rejection-sample a free spot inside the obstacle radius.</summary>
-        static bool TryPlace(List<Vector3> placed, float minDist, out Vector3 pos)
-        {
-            for (int attempt = 0; attempt < 60; attempt++)
-            {
-                var c = Random.insideUnitCircle * ObstacleRadius;
-                pos = new Vector3(c.x, 0, c.y);
-                if (pos.magnitude < 7f) continue;  // open space around spawn
-                bool ok = true;
-                foreach (var q in placed) if ((q - pos).sqrMagnitude < minDist * minDist) { ok = false; break; }
-                if (!ok) continue;
-                placed.Add(pos);
-                return true;
-            }
-            pos = Vector3.zero;
-            return false;
-        }
-
-        /// <summary>PBR material from Resources (created by ProjectSetup), with a tiling override; falls back to flat colour.</summary>
-        static Material Pbr(string name, Vector2 tiling, Color fallback)
+        /// <summary>PBR material from Resources (created by ProjectSetup), tiled and tinted; falls back to flat colour.</summary>
+        public static Material Pbr(string name, Vector2 tiling, Color fallback, Color? tint = null)
         {
             var template = Resources.Load<Material>(name);
             if (template == null) return Art.Mat(fallback, 0.2f);
-            var m = new Material(template);
-            m.mainTextureScale = tiling;
+            var m = new Material(template) { mainTextureScale = tiling };
+            if (tint.HasValue) m.color = tint.Value;
             return m;
         }
 
-        static void BuildGround(Transform root)
-        {
-            float size = Half * 2f + 10f;
-            var asphalt = Pbr("ZS_Asphalt", new Vector2(size / 3.5f, size / 3.5f), new Color(0.15f, 0.16f, 0.17f));
-            Art.Box(root, new Vector3(0, -0.5f, 0), new Vector3(size, 1f, size), asphalt, true, "Ground");
+        // ------------------------------------------------------------------ structure
 
-            // Faded parking bay lines.
-            var paint = Art.Mat(new Color(0.42f, 0.4f, 0.3f), 0.15f);
-            for (int row = -1; row <= 1; row += 2)
-                for (int i = -6; i <= 6; i++)
+        public static void Ground(Transform root, float halfX, float halfZ, string material, Color tint)
+        {
+            var mat = Pbr(material, new Vector2(halfX * 2f / 3.5f, halfZ * 2f / 3.5f), new Color(0.15f, 0.16f, 0.17f), tint);
+            Art.Box(root, new Vector3(0, -0.5f, 0), new Vector3(halfX * 2f, 1f, halfZ * 2f), mat, true, "Ground");
+        }
+
+        public static void Walls(Transform root, float halfX, float halfZ, float h)
+        {
+            var concrete = Pbr("ZS_Concrete", new Vector2(Mathf.Max(halfX, halfZ) * 2f / 3f, h / 3f), new Color(0.25f, 0.24f, 0.23f));
+            Wall(root, new Vector3(0, h / 2, halfZ), new Vector3(halfX * 2f + 1f, h, 1f), concrete);
+            Wall(root, new Vector3(0, h / 2, -halfZ), new Vector3(halfX * 2f + 1f, h, 1f), concrete);
+            Wall(root, new Vector3(halfX, h / 2, 0), new Vector3(1f, h, halfZ * 2f + 1f), concrete);
+            Wall(root, new Vector3(-halfX, h / 2, 0), new Vector3(1f, h, halfZ * 2f + 1f), concrete);
+        }
+
+        public static GameObject Wall(Transform root, Vector3 center, Vector3 size, Material mat = null)
+            => Art.Box(root, center, size, mat ?? Pbr("ZS_Concrete", new Vector2(Mathf.Max(size.x, size.z) / 3f, size.y / 3f), new Color(0.25f, 0.24f, 0.23f)), true, "Wall");
+
+        /// <summary>Faded painted lines on the ground (parking bays, road markings).</summary>
+        public static void PaintLine(Transform root, Vector3 center, Vector3 size, Color? color = null)
+        {
+            var line = Art.Box(root, center + Vector3.up * 0.004f, new Vector3(size.x, 0.004f, size.z), Art.Mat(color ?? new Color(0.42f, 0.4f, 0.3f), 0.15f));
+            line.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+
+        /// <summary>
+        /// Building front: a concrete block with a grid of windows, a few lit warm/cold (someone left the lights on),
+        /// the rest dark glass. Solid, so it bounds the playable street.
+        /// </summary>
+        public static void Facade(Transform root, Vector3 center, Vector3 size, float litChance = 0.18f, Color? lit = null)
+        {
+            var b = Wall(root, center + Vector3.up * (size.y / 2f), size);
+            b.name = "Building";
+            var dark = Art.Mat(new Color(0.05f, 0.06f, 0.07f), 0.9f);
+            var glow = Art.Mat(lit ?? new Color(1f, 0.78f, 0.45f), 0.5f, 1.8f);
+            bool alongX = size.x >= size.z;
+            float len = alongX ? size.x : size.z;
+            // Windows on the face that points toward the centre of the level.
+            var toCentre = -new Vector3(alongX ? 0 : Mathf.Sign(center.x), 0, alongX ? Mathf.Sign(center.z) : 0);
+            float depth = (alongX ? size.z : size.x) / 2f + 0.03f;
+            for (float u = -len / 2f + 2f; u <= len / 2f - 2f; u += 3f)
+                for (float y = 3.5f; y < size.y - 1f; y += 3.2f)
                 {
-                    var line = Art.Box(root, new Vector3(i * 5f, 0.004f, row * 14f), new Vector3(0.14f, 0.004f, 5f), paint);
-                    line.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                    var pos = center + toCentre * depth + (alongX ? new Vector3(u, y, 0) : new Vector3(0, y, u));
+                    var win = Art.Box(root, pos, alongX ? new Vector3(1.4f, 1.6f, 0.05f) : new Vector3(0.05f, 1.6f, 1.4f), Random.value < litChance ? glow : dark);
+                    win.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
                 }
         }
 
-        static void BuildWalls(Transform root)
-        {
-            float h = 4.5f, len = Half * 2f + 1f;
-            var concrete = Pbr("ZS_Concrete", new Vector2(len / 3f, h / 3f), new Color(0.25f, 0.24f, 0.23f));
-            var defs = new[]
-            {
-                (new Vector3(0, h / 2, Half), new Vector3(len, h, 1f)),
-                (new Vector3(0, h / 2, -Half), new Vector3(len, h, 1f)),
-                (new Vector3(Half, h / 2, 0), new Vector3(1f, h, len)),
-                (new Vector3(-Half, h / 2, 0), new Vector3(1f, h, len)),
-            };
-            foreach (var (pos, scale) in defs) Art.Box(root, pos, scale, concrete, true, "Wall");
-        }
+        // ------------------------------------------------------------------ props
+
+        public static void Car(Transform root, Vector3 pos, float yaw) => Models.Prop("Props/broken_car", root, pos, yaw, fit: 4.7f);
+        public static void Container(Transform root, Vector3 pos, float yaw) => Models.Prop("Props/container", root, pos, yaw, fit: 6.1f);
+        public static void Barrier(Transform root, Vector3 pos, float yaw) => Models.Prop("Props/barrier_fence", root, pos, yaw, fit: 3.6f);
+        public static void Tires(Transform root, Vector3 pos) => Models.Prop("Props/tires", root, pos, Random.Range(0f, 360f), fit: 1.6f);
 
         /// <summary>Dumpster with trash bags piled around it.</summary>
-        static void DumpsterCluster(Transform root, Vector3 pos, float yaw)
+        public static void DumpsterCluster(Transform root, Vector3 pos, float yaw)
         {
             Models.Prop("Props/dumpster", root, pos, yaw, fit: 2.2f);
             var rot = Quaternion.Euler(0, yaw, 0);
@@ -185,19 +185,29 @@ namespace ZombieShooter
             }
         }
 
-        /// <summary>Abandoned cruiser with red/blue lights strobing on the roof.</summary>
-        static void PoliceCar(Transform root, Vector3 pos, float yaw)
+        /// <summary>Abandoned cruiser (or ambulance: blue only) with lights strobing on the roof.</summary>
+        public static void PoliceCar(Transform root, Vector3 pos, float yaw, bool ambulance = false)
         {
             var car = Models.Prop("Props/police_car", root, pos, yaw, fit: 4.7f);
+            if (ambulance)
+            {
+                var mpb = new MaterialPropertyBlock();
+                foreach (var r in car.GetComponentsInChildren<Renderer>())
+                {
+                    r.GetPropertyBlock(mpb);
+                    mpb.SetColor("baseColorFactor", new Color(1.3f, 1.3f, 1.25f));
+                    r.SetPropertyBlock(mpb);
+                }
+            }
             var b = Models.RendererBounds(car.transform);
-            var red = MakeLight(car.transform, b.center + Vector3.up * (b.extents.y + 0.3f) + car.transform.right * 0.4f, new Color(1f, 0.1f, 0.08f), 9f, 0f);
-            var blue = MakeLight(car.transform, b.center + Vector3.up * (b.extents.y + 0.3f) - car.transform.right * 0.4f, new Color(0.15f, 0.3f, 1f), 9f, 0f);
+            var a = MakeLight(car.transform, b.center + Vector3.up * (b.extents.y + 0.3f) + car.transform.right * 0.4f, ambulance ? new Color(0.2f, 0.35f, 1f) : new Color(1f, 0.1f, 0.08f), 9f, 0f);
+            var c = MakeLight(car.transform, b.center + Vector3.up * (b.extents.y + 0.3f) - car.transform.right * 0.4f, new Color(0.15f, 0.3f, 1f), 9f, 0f);
             var s = car.AddComponent<Strobe>();
-            s.A = red; s.B = blue;
+            s.A = a; s.B = c;
         }
 
         /// <summary>Hazard drum with a fire inside: glowing embers, flickering orange light.</summary>
-        static void BurningBarrel(Transform root, Vector3 pos)
+        public static void BurningBarrel(Transform root, Vector3 pos)
         {
             var barrel = Models.Prop("Props/hazard_barrel", root, pos, Random.Range(0f, 360f), fit: 0.95f, fitHeight: true);
             var fire = Art.Mat(new Color(1f, 0.42f, 0.08f), 0f, 4f);
@@ -213,21 +223,60 @@ namespace ZombieShooter
             l.gameObject.AddComponent<Flicker>();
         }
 
-        static void StreetLight(Transform root, Vector3 pos, float angle)
+        /// <summary>Street lamp whose arm points at <paramref name="facing"/>; lamp colour/flicker come from the level.</summary>
+        public static void StreetLight(Transform root, Vector3 pos, Vector3 facing)
         {
-            // Face the lamp arm toward the centre of the lot.
-            float yaw = Mathf.Atan2(-pos.x, -pos.z) * Mathf.Rad2Deg;
+            var lvl = Current;
+            float yaw = Mathf.Atan2(facing.x - pos.x, facing.z - pos.z) * Mathf.Rad2Deg;
             var pole = Models.Prop("Props/street_light", root, pos, yaw, fit: 6.2f, fitHeight: true);
             var b = Models.RendererBounds(pole.transform);
             // The lamp head is the far end of the arm from the pole.
             var toArm = new Vector3(b.center.x - pos.x, 0, b.center.z - pos.z);
             var lampPos = pos + toArm * 2f + Vector3.up * (b.max.y - 0.35f);
-            var l = MakeLight(root, lampPos, new Color(1f, 0.72f, 0.42f), 19f, 3.2f);
+            if (lvl.LampIntensity <= 0f) return;   // daytime: lamps off
+            var l = MakeLight(root, lampPos, lvl.LampColor, 19f, lvl.LampIntensity);
             l.shadows = LightShadows.None;
+            if (lvl.LampsFlicker) l.gameObject.AddComponent<FaultyLamp>();
             Lamps.Add(l);
         }
 
-        static Light MakeLight(Transform parent, Vector3 pos, Color color, float range, float intensity)
+        /// <summary>Stack of wooden crates (construction site).</summary>
+        public static void Crates(Transform root, Vector3 pos)
+        {
+            var wood = Art.Mat(new Color(0.42f, 0.3f, 0.17f), 0.05f);
+            var dark = Art.Mat(new Color(0.3f, 0.21f, 0.11f), 0.05f);
+            int n = Random.Range(1, 4);
+            float top = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float s = Random.Range(1.0f, 1.3f) * (i == 0 ? 1f : 0.85f);
+                var off = i == 0 ? Vector3.zero : new Vector3(Random.Range(-0.15f, 0.15f), 0, Random.Range(-0.15f, 0.15f));
+                var c = Art.Box(root, pos + off + Vector3.up * (top + s / 2f), Vector3.one * s, i % 2 == 0 ? wood : dark, true, "Crate");
+                c.transform.rotation = Quaternion.Euler(0, Random.Range(0f, 90f), 0);
+                top += s;
+            }
+        }
+
+        /// <summary>Scaffolding bay: steel uprights, two decks and rails. Decks are solid, the frame is see-through.</summary>
+        public static void Scaffold(Transform root, Vector3 pos, float yaw)
+        {
+            var steel = Art.Mat(new Color(0.55f, 0.5f, 0.35f), 0.5f);
+            var plank = Art.Mat(new Color(0.45f, 0.36f, 0.22f), 0.1f);
+            var t = new GameObject("Scaffold").transform;
+            t.SetParent(root);
+            t.SetPositionAndRotation(pos, Quaternion.Euler(0, yaw, 0));
+            foreach (float x in new[] { -2f, 2f })
+                foreach (float z in new[] { -0.8f, 0.8f })
+                    Art.Box(t, new Vector3(x, 3f, z), new Vector3(0.08f, 6f, 0.08f), steel, true);
+            foreach (float y in new[] { 2f, 4f })
+            {
+                Art.Box(t, new Vector3(0, y, 0), new Vector3(4.2f, 0.08f, 1.8f), plank, true);
+                Art.Box(t, new Vector3(0, y + 1f, 0.85f), new Vector3(4.2f, 0.05f, 0.05f), steel);
+            }
+            Art.Box(t, new Vector3(0, 1.2f, 0.85f), new Vector3(4.2f, 0.05f, 0.05f), steel);
+        }
+
+        public static Light MakeLight(Transform parent, Vector3 pos, Color color, float range, float intensity)
         {
             var l = new GameObject("Light").AddComponent<Light>();
             l.transform.SetParent(parent, true);
@@ -237,6 +286,55 @@ namespace ZombieShooter
             l.range = range;
             l.intensity = intensity;
             return l;
+        }
+    }
+
+    /// <summary>
+    /// Layout helper handed to each level: rejection-sampled free spots inside the level rectangle
+    /// (away from the player start and spawn points), the spawn list and the player start.
+    /// </summary>
+    public class LevelContext
+    {
+        public readonly Transform Root;
+        public readonly LevelDef Level;
+        public readonly List<Vector3> Spawns = new List<Vector3>();
+        public readonly List<Vector3> Placed = new List<Vector3>();
+        public Vector3 PlayerStart = Vector3.zero;
+
+        public LevelContext(Transform root, LevelDef level) { Root = root; Level = level; }
+
+        /// <summary>Random free spot at least <paramref name="minDist"/> from other props, <paramref name="margin"/> inside the walls.</summary>
+        public bool TryPlace(float minDist, out Vector3 pos, float margin = 8f, float clearStart = 7f)
+        {
+            for (int attempt = 0; attempt < 80; attempt++)
+            {
+                pos = new Vector3(Random.Range(-Level.HalfX + margin, Level.HalfX - margin), 0, Random.Range(-Level.HalfZ + margin, Level.HalfZ - margin));
+                if ((pos - PlayerStart).sqrMagnitude < clearStart * clearStart) continue;
+                bool ok = true;
+                foreach (var q in Placed) if ((q - pos).sqrMagnitude < minDist * minDist) { ok = false; break; }
+                foreach (var s in Spawns) if ((s - pos).sqrMagnitude < 5f * 5f) { ok = false; break; }
+                if (!ok) continue;
+                Placed.Add(pos);
+                return true;
+            }
+            pos = Vector3.zero;
+            return false;
+        }
+
+        /// <summary>Mark a hand-placed prop so random placement keeps clear of it.</summary>
+        public void Reserve(Vector3 pos) => Placed.Add(pos);
+
+        /// <summary><paramref name="count"/> spawn points evenly around the rectangle, <paramref name="inset"/> inside the walls.</summary>
+        public void PerimeterSpawns(int count, float inset)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                float a = i * Mathf.PI * 2f / count;
+                var dir = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
+                float sx = (Level.HalfX - inset) / Mathf.Max(0.001f, Mathf.Abs(dir.x));
+                float sz = (Level.HalfZ - inset) / Mathf.Max(0.001f, Mathf.Abs(dir.z));
+                Spawns.Add(dir * Mathf.Min(sx, sz));
+            }
         }
     }
 
@@ -256,7 +354,20 @@ namespace ZombieShooter
         }
     }
 
-    /// <summary>Alternating red/blue police strobe.</summary>
+    /// <summary>Permanently failing lamp (hospital yard): steady most of the time, with random dropouts and buzzing flickers.</summary>
+    public class FaultyLamp : MonoBehaviour
+    {
+        Light _l;
+        float _base, _next, _until;
+        void Start() { _l = GetComponent<Light>(); _base = _l.intensity; _next = Time.time + Random.Range(1f, 6f); }
+        void Update()
+        {
+            if (Time.time >= _next) { _until = Time.time + Random.Range(0.2f, 1.2f); _next = _until + Random.Range(2f, 9f); }
+            _l.intensity = Time.time < _until ? (Random.value < 0.5f ? 0f : _base * Random.Range(0.3f, 1.1f)) : _base;
+        }
+    }
+
+    /// <summary>Alternating two-colour strobe (police red/blue, ambulance blue/blue).</summary>
     public class Strobe : MonoBehaviour
     {
         public Light A, B;

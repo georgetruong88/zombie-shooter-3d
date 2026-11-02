@@ -13,9 +13,12 @@ namespace ZombieShooter
     public class SmokeTest : MonoBehaviour
     {
         public static bool Active { get; private set; }
+        /// <summary>-weakzombies: 10% health, so a bot can play through to the victory screen quickly (tests only).</summary>
+        public static bool WeakZombies { get; private set; }
 
         GameManager _gm;
         bool _passive;
+        bool _god;
         bool _showcase;
         bool _bestiary;
         bool _animCheck; // -animcheck: measure walk-cycle float/hop/roll for every body type  // -bestiary: open the bestiary lineup, no game  // -gunshowcase: hold each gun up for screenshots   // -passive: never fire, so zombies reach and attack the player
@@ -27,6 +30,7 @@ namespace ZombieShooter
             var args = System.Environment.GetCommandLineArgs();
             if (System.Array.IndexOf(args, "-smoketest") < 0) return;
             Active = true;
+            WeakZombies = System.Array.IndexOf(args, "-weakzombies") >= 0;
             // Xvfb has no window manager, so the window never gets focus; without this the player sleeps.
             Application.runInBackground = true;
             var s = gm.gameObject.AddComponent<SmokeTest>();
@@ -37,7 +41,8 @@ namespace ZombieShooter
             s._showcase = System.Array.IndexOf(args, "-gunshowcase") >= 0;
             s._bestiary = System.Array.IndexOf(args, "-bestiary") >= 0;
             s._animCheck = System.Array.IndexOf(args, "-animcheck") >= 0;
-            gm.Player.God = System.Array.IndexOf(args, "-god") >= 0;
+            s._god = System.Array.IndexOf(args, "-god") >= 0;
+            gm.Player.God = s._god;
             if (System.Array.IndexOf(args, "-lowgfx") >= 0)
             {
                 // Software GL (Xvfb/llvmpipe) is very slow with shadows and many per-pixel lights.
@@ -147,6 +152,7 @@ namespace ZombieShooter
             _t += dt;
             _frames++;
             _fpsAccum += dt;
+            if (_god) _gm.Player.God = true;   // the player is rebuilt on every map change
             if (!_bestiary && !_animCheck) Bot();
 
             if (_t >= _nextLog)

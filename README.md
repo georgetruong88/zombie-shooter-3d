@@ -46,6 +46,21 @@ Build a standalone player from the menu **Zombie Shooter → Build Linux / Build
 ./Builds/Linux/DeadZone.x86_64
 ```
 
+## Maps
+
+Six maps. Clear 5 waves on a map (the Butcher comes on wave 5) to unlock the next; your score carries over. On the title screen, **◀ ▶** picks any unlocked map. Progress is saved.
+
+| # | Map | Character |
+|---|---|---|
+| 1 | Parking Lot | The original: night fog, wrecks, a police cruiser, burning barrels |
+| 2 | Downtown | A 110 m street between lit building fronts, with container and cruiser blockades. Zombies come from both ends and from doorways. Runner-heavy |
+| 3 | Gas Station | Tight cover around pump islands under a flickering canopy, with a lit store. Crawler-heavy, fewer pickups |
+| 4 | Hospital Yard | Dense cold fog, failing lamps, ambulances strobing blue. Doctors, women, the elderly and children |
+| 5 | Construction Site | Dawn: a low orange sun, warm haze, stacked containers, scaffolding, crates. Workers and brutes |
+| 6 | Rooftop | The final stand: a parapet above a night skyline, zombies pouring from four stairwells, a 1.4× Butcher. Clearing it shows the victory screen |
+
+Difficulty climbs across maps: zombie toughness and gun unlocks follow `map × 2 + wave`, and horde size `6 + 3 × wave + 2 × map`. Each map bakes its own NavMesh.
+
 ## Headless smoke test
 
 `tools/smoke.sh [seconds] [WxH]` runs the Linux build in a private Xvfb display with a bot. The bot aims at the nearest zombie's head, fires, and switches guns. The script logs a status line every 2 s and saves screenshots to `Builds/smoke/`.
@@ -57,7 +72,7 @@ Last verified on 2026-11-02 in Xvfb with llvmpipe at 640×360, running 55–90 F
 
 Use `-animcheck` to measure each body's walk cycle (feet height, hip bob, hip drift, torso roll, the clip's own ground speed) and log it.
 
-Player flags: `-smoketest`, `-smoketime N`, `-god`, `-lowgfx` (forward rendering, no shadows/AO), `-passive`, `-gunshowcase` (cycles view models for screenshots).
+Player flags: `-level N`, `-startwave N`, `-weakzombies` (tests: 10% zombie health), `-smoketest`, `-smoketime N`, `-god`, `-lowgfx` (forward rendering, no shadows/AO), `-passive`, `-gunshowcase` (cycles view models for screenshots).
 
 On the real Iris Xe GPU at full quality, a 45 s bot run at 1280×720 held 58–60 FPS (2026-11-03).
 

@@ -126,6 +126,7 @@ namespace ZombieShooter
                 case GameManager.GameState.Title: DrawTitle(gm, W, H); return;
                 case GameManager.GameState.Bestiary: DrawBestiary(gm, W, H); return;
                 case GameManager.GameState.GameOver: DrawGameOver(gm, W, H); return;
+                case GameManager.GameState.Victory: DrawVictory(gm, W, H); return;
             }
 
             DrawGameplay(gm, W, H);
@@ -207,7 +208,7 @@ namespace ZombieShooter
             }
 
             // --- Wave info (top centre) ---
-            Text(new Rect(0, S(20), W, S(44)), "WAVE " + gm.Wave, 36, new Color(1f, 0.3f, 0.25f));
+            Text(new Rect(0, S(20), W, S(44)), gm.Level.Name + "  ·  WAVE " + gm.LocalWave + "/" + Levels.WavesPerLevel, 32, new Color(1f, 0.3f, 0.25f));
             string sub = gm.State == GameManager.GameState.Intermission
                 ? "NEXT WAVE IN " + Mathf.CeilToInt(gm.IntermissionLeft)
                 : gm.ZombiesRemaining + " ZOMBIES LEFT";
@@ -260,7 +261,13 @@ namespace ZombieShooter
                 "WASD  move        SHIFT  sprint        SPACE  jump\n" +
                 "MOUSE  aim / shoot        R  reload        1 2 3 / WHEEL  switch weapon\n" +
                 "F  flashlight        V  1st/3rd person        M  music        ESC  pause        Headshots deal double damage";
-            Text(new Rect(0, H * 0.52f, W, S(120)), controls, 22, new Color(1, 1, 1, 0.85f), TextAnchor.MiddleCenter, false);
+            Text(new Rect(0, H * 0.86f, W, S(100)), "◀ ▶  choose map\n" + controls, 16, new Color(1, 1, 1, 0.7f), TextAnchor.MiddleCenter, false);
+            // Map picker: unlocked maps selectable with arrow keys; locked ones shown greyed.
+            Text(new Rect(0, H * 0.43f, W, S(34)), "MAP " + (gm.LevelIndex + 1) + " / " + Levels.All.Length, 18, new Color(1, 1, 1, 0.6f));
+            Text(new Rect(0, H * 0.43f + S(26), W, S(50)), (gm.LevelIndex > 0 ? "◀   " : "     ") + gm.Level.Name + (gm.LevelIndex < gm.Unlocked ? "   ▶" : "     "), 40, new Color(1f, 0.9f, 0.7f));
+            Text(new Rect(0, H * 0.43f + S(72), W, S(28)), gm.Level.Tagline, 20, new Color(1, 1, 1, 0.75f), TextAnchor.MiddleCenter, false);
+            if (gm.Unlocked < Levels.All.Length - 1)
+                Text(new Rect(0, H * 0.43f + S(100), W, S(26)), "NEXT LOCKED: " + Levels.All[gm.Unlocked + 1].Name + "  —  clear " + Levels.All[gm.Unlocked].Name + " (5 waves + the Butcher)", 15, new Color(1, 1, 1, 0.45f), TextAnchor.MiddleCenter, false);
             Text(new Rect(0, H * 0.72f, W, S(50)), "CLICK TO START", 38, new Color(1f, 0.85f, 0.4f, pulse));
             Text(new Rect(0, H * 0.72f + S(46), W, S(30)), "B  —  BESTIARY (see every zombie, including the boss)", 20, new Color(1, 1, 1, 0.75f));
             if (gm.HighScore > 0)
@@ -287,6 +294,18 @@ namespace ZombieShooter
                 Text(new Rect(x - S(160), y - S(50), S(320), S(28)), name, boss ? 30 : civilianRow ? 16 : 22, col);
                 Text(new Rect(x - S(180), y - S(26), S(360), S(24)), civilianRow ? z.Description : Zombie.DescriptionOf(z.Kind), civilianRow ? 12 : 15, new Color(1, 1, 1, 0.75f), TextAnchor.MiddleCenter, false);
             }
+        }
+
+        void DrawVictory(GameManager gm, float W, float H)
+        {
+            Fill(new Rect(0, 0, W, H), new Color(0f, 0f, 0f, 0.6f));
+            Text(new Rect(0, H * 0.2f, W, S(110)), "YOU SURVIVED", 96, new Color(1f, 0.85f, 0.4f));
+            Text(new Rect(0, H * 0.2f + S(100), W, S(40)), "All six maps cleared. Dawn finally comes.", 26, new Color(1, 1, 1, 0.85f), TextAnchor.MiddleCenter, false);
+            string stats = "KILLS " + gm.Kills + "     HEADSHOTS " + gm.Headshots + "\n" +
+                           "SCORE " + gm.Score.ToString("N0") + "   (BEST " + gm.HighScore.ToString("N0") + ")";
+            Text(new Rect(0, H * 0.5f, W, S(100)), stats, 30, Color.white);
+            float pulse = 0.75f + 0.25f * Mathf.Sin(Time.unscaledTime * 3f);
+            Text(new Rect(0, H * 0.72f, W, S(50)), "CLICK FOR THE TITLE SCREEN", 30, new Color(1f, 0.85f, 0.4f, pulse));
         }
 
         void DrawPause(float W, float H)

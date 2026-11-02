@@ -13,7 +13,7 @@ namespace ZombieShooter
         static Vignette _vignette;
         static float _baseVignette;
 
-        public static void Setup(Camera cam, Transform parent, bool low)
+        public static void Setup(Camera cam, Transform parent, bool low, float temperature = -14f)
         {
             var refs = Resources.Load<GameRefs>("GameRefs");
             if (refs == null || refs.PostProcessResources == null)
@@ -39,7 +39,7 @@ namespace ZombieShooter
             grading.gradingMode.Override(GradingMode.HighDefinitionRange);
             grading.tonemapper.Override(Tonemapper.ACES);
             grading.postExposure.Override(0.55f);
-            grading.temperature.Override(-14f);     // cold moonlight
+            grading.temperature.Override(temperature);   // per map: cold moonlight, colder hospital, warm dawn
             grading.tint.Override(4f);
             grading.saturation.Override(-18f);      // bleak, desaturated
             grading.contrast.Override(18f);

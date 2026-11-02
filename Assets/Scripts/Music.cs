@@ -77,6 +77,7 @@ namespace ZombieShooter
                 case GameManager.GameState.Title:
                 case GameManager.GameState.Bestiary: return "menu";
                 case GameManager.GameState.GameOver: return "gameover";
+                case GameManager.GameState.Victory: return "break";
                 case GameManager.GameState.Intermission: _danger = false; return "break";
                 case GameManager.GameState.Paused: return _current;   // keep whatever was playing (ducked)
             }
