@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace ZombieShooter
@@ -11,7 +12,37 @@ namespace ZombieShooter
         const int Rate = 44100;
 
         public static AudioClip Pistol, Shotgun, Rifle, Reload, Empty, Hurt, Hit, Pickup, Death, WaveStart, Wind, Swipe, Unlock;
-        public static AudioClip[] Groans;
+        public static AudioClip[] Groans, Casings;
+
+        // Recorded clips (Assets/Resources/Audio, built by tools/build_sfx.py), grouped by category:
+        // "gun_pistol_0.ogg", "gun_pistol_1.ogg" -> category "gun_pistol".
+        static readonly Dictionary<string, AudioClip[]> Library = new Dictionary<string, AudioClip[]>();
+        static readonly Dictionary<string, int> LastPick = new Dictionary<string, int>();
+
+        /// <summary>Random variation from a recorded category (never the same one twice in a row), or null if missing.</summary>
+        public static AudioClip Pick(string category)
+        {
+            if (!Library.TryGetValue(category, out var clips) || clips.Length == 0) return null;
+            int i = Random.Range(0, clips.Length);
+            if (clips.Length > 1 && LastPick.TryGetValue(category, out int last) && i == last) i = (i + 1) % clips.Length;
+            LastPick[category] = i;
+            return clips[i];
+        }
+
+        public static bool Has(string category) => Library.ContainsKey(category);
+
+        static void LoadLibrary()
+        {
+            var groups = new Dictionary<string, List<AudioClip>>();
+            foreach (var clip in Resources.LoadAll<AudioClip>("Audio"))
+            {
+                int us = clip.name.LastIndexOf('_');
+                string cat = us > 0 ? clip.name.Substring(0, us) : clip.name;
+                if (!groups.TryGetValue(cat, out var list)) groups[cat] = list = new List<AudioClip>();
+                list.Add(clip);
+            }
+            foreach (var kv in groups) Library[kv.Key] = kv.Value.ToArray();
+        }
 
         static readonly System.Random Rng = new System.Random(7);
         static float Noise() => (float)(Rng.NextDouble() * 2.0 - 1.0);
@@ -34,6 +65,33 @@ namespace ZombieShooter
             Wind = WindLoop("Wind", 6f);
             Swipe = Whoosh("Swipe", 0.25f);
             Groans = new[] { Groan("Groan1", 95f, 1.3f, -0.25f), Groan("Groan2", 120f, 0.9f, 0.1f), Groan("Groan3", 80f, 1.7f, -0.35f) };
+            Casings = new[] { Casing("Casing1", 1f), Casing("Casing2", 1.13f), Casing("Casing3", 0.91f) };
+            LoadLibrary();
+        }
+
+        /// <summary>
+        /// Brass casing hitting concrete: a few inharmonic metal partials, bouncing three times with
+        /// shrinking gaps and energy. (No CC0 recording was available, so this one stays synthesised.)
+        /// </summary>
+        static AudioClip Casing(string name, float pitch)
+        {
+            float[] partials = { 3150f, 4870f, 6920f, 8410f };
+            float[] bounceAt = { 0f, 0.11f, 0.19f, 0.24f };
+            float[] bounceAmp = { 1f, 0.55f, 0.3f, 0.15f };
+            return Make(name, 0.45f, t =>
+            {
+                float s = 0f;
+                for (int b = 0; b < bounceAt.Length; b++)
+                {
+                    float d = t - bounceAt[b];
+                    if (d < 0f) continue;
+                    float env = Mathf.Exp(-d * 38f) * bounceAmp[b];
+                    for (int p = 0; p < partials.Length; p++)
+                        s += Mathf.Sin(2f * Mathf.PI * partials[p] * pitch * (1f + b * 0.01f) * d) * env / (p + 1.5f);
+                    s += Noise() * Mathf.Exp(-d * 400f) * bounceAmp[b] * 0.4f;   // contact click
+                }
+                return s * 0.5f;
+            });
         }
 
         /// <summary>Renders a sample function f(t) into a mono AudioClip.</summary>
@@ -158,10 +216,31 @@ namespace ZombieShooter
             });
         }
 
-        /// <summary>One-shot 3D sound at a world position.</summary>
-        public static void At(AudioClip clip, Vector3 pos, float volume = 1f)
+        /// <summary>
+        /// One-shot 3D sound at a world position with realistic falloff (log rolloff, slight pitch
+        /// variation, full reverb-zone send). Uses a temporary AudioSource that cleans itself up.
+        /// </summary>
+        public static void At(AudioClip clip, Vector3 pos, float volume = 1f, float pitchJitter = 0.06f, float minDistance = 1.5f)
         {
-            if (clip != null) AudioSource.PlayClipAtPoint(clip, pos, volume);
+            if (clip == null) return;
+            var go = new GameObject("SFX " + clip.name);
+            go.transform.position = pos;
+            var src = go.AddComponent<AudioSource>();
+            src.clip = clip;
+            src.volume = volume;
+            src.pitch = 1f + Random.Range(-pitchJitter, pitchJitter);
+            src.spatialBlend = 1f;
+            src.rolloffMode = AudioRolloffMode.Logarithmic;
+            src.minDistance = minDistance;
+            src.maxDistance = 60f;
+            src.dopplerLevel = 0f;
+            src.reverbZoneMix = 1f;
+            src.Play();
+            Object.Destroy(go, clip.length / Mathf.Max(0.5f, src.pitch) + 0.1f);
         }
+
+        /// <summary>Plays a random clip from a recorded category at a position (see <see cref="At"/>).</summary>
+        public static void At(string category, Vector3 pos, float volume = 1f, float pitchJitter = 0.06f, float minDistance = 1.5f)
+            => At(Pick(category), pos, volume, pitchJitter, minDistance);
     }
 }

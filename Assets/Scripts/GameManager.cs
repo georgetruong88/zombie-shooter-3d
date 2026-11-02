@@ -51,17 +51,55 @@ namespace ZombieShooter
 
             Sfx.Init();
             Hud = gameObject.AddComponent<Hud>();
+            LowGraphics = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-lowgfx") >= 0;
+            ConfigureQuality();
 
+            // Night ambience: recorded crickets + crows bed, with the synthesized wind layered quietly under it.
             _ambience = gameObject.AddComponent<AudioSource>();
-            _ambience.clip = Sfx.Wind;
+            _ambience.clip = Sfx.Pick("amb_night") ?? Sfx.Wind;
             _ambience.loop = true;
-            _ambience.volume = 0.35f;
+            _ambience.volume = Sfx.Has("amb_night") ? 0.55f : 0.35f;
             _ambience.Play();
+            var wind = gameObject.AddComponent<AudioSource>();
+            wind.clip = Sfx.Wind;
+            wind.loop = true;
+            wind.volume = 0.12f;
+            wind.Play();
             _sting = gameObject.AddComponent<AudioSource>();
+
+            // Outdoor reverb: parking lot between concrete walls. Affects every sound (zombies, impacts, casings).
+            var reverb = gameObject.AddComponent<AudioReverbZone>();
+            reverb.reverbPreset = AudioReverbPreset.City;
+            reverb.minDistance = 200f;
+            reverb.maxDistance = 400f;
 
             DisableSceneCameras();
             BuildWorld();
             SmokeTest.AttachIfRequested(this);
+        }
+
+        /// <summary>True when started with -lowgfx (software GL / weak GPUs): no shadows, AO or heavy post effects.</summary>
+        public static bool LowGraphics { get; private set; }
+
+        /// <summary>The root that holds everything rebuilt on restart (decals and casings parent here too).</summary>
+        public Transform WorldRoot => _world;
+
+        static void ConfigureQuality()
+        {
+            if (LowGraphics)
+            {
+                QualitySettings.shadows = ShadowQuality.Disable;
+                QualitySettings.pixelLightCount = 2;
+                QualitySettings.antiAliasing = 0;
+                return;
+            }
+            QualitySettings.shadows = ShadowQuality.All;
+            QualitySettings.shadowResolution = ShadowResolution.High;
+            QualitySettings.shadowDistance = 45f;
+            QualitySettings.shadowCascades = 2;
+            QualitySettings.pixelLightCount = 8;
+            QualitySettings.anisotropicFiltering = AnisotropicFiltering.ForceEnable;
+            QualitySettings.antiAliasing = 0;   // FXAA in post instead (deferred rendering has no MSAA)
         }
 
         /// <summary>A default Unity scene ships with a camera and light; ours replace them.</summary>
@@ -83,6 +121,7 @@ namespace ZombieShooter
             p.AddComponent<CharacterController>();
             Player = p.AddComponent<PlayerController>();
             Weapons = p.AddComponent<WeaponSystem>();
+            PostFX.Setup(Player.Cam, _world, LowGraphics);
         }
 
         // ------------------------------------------------------------------ state changes
@@ -101,7 +140,10 @@ namespace ZombieShooter
             _toSpawn = 5 + n * 3;
             _bossPending = n % 5 == 0;
             _spawnT = 1.5f;
-            _sting.PlayOneShot(Sfx.WaveStart, 0.9f);
+            // Distant horde roar (recorded) under the synthesized horn.
+            var horde = Sfx.Pick("wave_horde");
+            if (horde != null) _sting.PlayOneShot(horde, 0.55f);
+            _sting.PlayOneShot(Sfx.WaveStart, horde != null ? 0.5f : 0.9f);
 
             var unlocked = Weapons.UnlockForWave(n);
             if (unlocked != null)
@@ -134,6 +176,8 @@ namespace ZombieShooter
                 PlayerPrefs.SetInt(HighScoreKey, HighScore);
                 PlayerPrefs.Save();
             }
+            var jingle = Sfx.Pick("game_over");
+            if (jingle != null) _sting.PlayOneShot(jingle, 0.7f);
             UnlockCursor();
         }
 
@@ -144,6 +188,7 @@ namespace ZombieShooter
             _world.gameObject.SetActive(false);
             Destroy(_world.gameObject);
             Zombie.Alive.Clear();
+            Decals.Clear();
             BuildWorld();
             StartGame();
         }

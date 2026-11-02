@@ -56,6 +56,94 @@ namespace ZombieShooter.EditorTools
             CreateMaterial("Assets/Resources/ZS_Lit.mat", "Standard", false);
             CreateMaterial("Assets/Resources/ZS_LitEmissive.mat", "Standard", true);
             CreateMaterial("Assets/Resources/ZS_Tracer.mat", "Sprites/Default", false);
+            CreateDecalMaterial("Assets/Resources/ZS_Decal.mat");
+            CreatePbrMaterial("Assets/Resources/ZS_Asphalt.mat", "asphalt_02", 0.85f);
+            CreatePbrMaterial("Assets/Resources/ZS_Concrete.mat", "concrete_wall_003", 0.6f);
+            EnsureGameRefs();
+        }
+
+        /// <summary>Standard material in Cutout mode (keywords + queue set by hand, as the shader GUI would).</summary>
+        static void CreateDecalMaterial(string path)
+        {
+            if (File.Exists(path)) return;
+            var m = new Material(Shader.Find("Standard"));
+            m.SetFloat("_Mode", 1f);
+            m.SetOverrideTag("RenderType", "TransparentCutout");
+            m.SetInt("_SrcBlend", (int)UnityEngine.Rendering.BlendMode.One);
+            m.SetInt("_DstBlend", (int)UnityEngine.Rendering.BlendMode.Zero);
+            m.SetInt("_ZWrite", 1);
+            m.EnableKeyword("_ALPHATEST_ON");
+            m.DisableKeyword("_ALPHABLEND_ON");
+            m.DisableKeyword("_ALPHAPREMULTIPLY_ON");
+            m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
+            m.SetFloat("_Cutoff", 0.5f);
+            AssetDatabase.CreateAsset(m, path);
+            Debug.Log("[ZombieShooter] Created " + path);
+        }
+
+        /// <summary>
+        /// Standard PBR material from the Poly Haven maps in Assets/Textures:
+        /// albedo, OpenGL normal map, metallic/smoothness (smoothness = 1 - roughness) and AO.
+        /// </summary>
+        static void CreatePbrMaterial(string path, string tex, float bumpScale)
+        {
+            if (File.Exists(path)) return;
+            // Textures imported before AssetImportRules existed keep old settings; reimport them once.
+            foreach (var suffix in new[] { "_nor_gl.jpg", "_MetalSmooth.png", "_AO.jpg" })
+            {
+                var ti = AssetImporter.GetAtPath($"Assets/Textures/{tex}{suffix}") as TextureImporter;
+                bool wrong = ti != null && (suffix == "_nor_gl.jpg" ? ti.textureType != TextureImporterType.NormalMap : ti.sRGBTexture);
+                if (wrong) ti.SaveAndReimport();
+            }
+            var albedo = AssetDatabase.LoadAssetAtPath<Texture2D>($"Assets/Textures/{tex}_Diffuse.jpg");
+            var normal = AssetDatabase.LoadAssetAtPath<Texture2D>($"Assets/Textures/{tex}_nor_gl.jpg");
+            var metal = AssetDatabase.LoadAssetAtPath<Texture2D>($"Assets/Textures/{tex}_MetalSmooth.png");
+            var ao = AssetDatabase.LoadAssetAtPath<Texture2D>($"Assets/Textures/{tex}_AO.jpg");
+            if (albedo == null) { Debug.LogWarning("[ZombieShooter] Missing textures for " + tex); return; }
+            var m = new Material(Shader.Find("Standard")) { mainTexture = albedo };
+            if (normal != null)
+            {
+                m.SetTexture("_BumpMap", normal);
+                m.SetFloat("_BumpScale", bumpScale);
+                m.EnableKeyword("_NORMALMAP");
+            }
+            if (metal != null)
+            {
+                m.SetTexture("_MetallicGlossMap", metal);
+                m.SetFloat("_GlossMapScale", 0.9f);
+                m.EnableKeyword("_METALLICGLOSSMAP");
+            }
+            if (ao != null)
+            {
+                m.SetTexture("_OcclusionMap", ao);
+                m.SetFloat("_OcclusionStrength", 1f);
+            }
+            AssetDatabase.CreateAsset(m, path);
+            Debug.Log("[ZombieShooter] Created " + path);
+        }
+
+        /// <summary>Resources/GameRefs.asset pointing at the post-processing package's resources.</summary>
+        static void EnsureGameRefs()
+        {
+            const string path = "Assets/Resources/GameRefs.asset";
+            var refs = AssetDatabase.LoadAssetAtPath<GameRefs>(path);
+            if (refs == null)
+            {
+                refs = ScriptableObject.CreateInstance<GameRefs>();
+                AssetDatabase.CreateAsset(refs, path);
+            }
+            if (refs.PostProcessResources == null)
+            {
+                var guids = AssetDatabase.FindAssets("t:PostProcessResources");
+                if (guids.Length > 0)
+                {
+                    refs.PostProcessResources = AssetDatabase.LoadAssetAtPath<UnityEngine.Rendering.PostProcessing.PostProcessResources>(AssetDatabase.GUIDToAssetPath(guids[0]));
+                    EditorUtility.SetDirty(refs);
+                    AssetDatabase.SaveAssets();
+                    Debug.Log("[ZombieShooter] GameRefs -> " + AssetDatabase.GUIDToAssetPath(guids[0]));
+                }
+                else Debug.LogError("[ZombieShooter] PostProcessResources asset not found (is com.unity.postprocessing installed?)");
+            }
         }
 
         static void CreateMaterial(string path, string shaderName, bool emissive)

@@ -15,7 +15,8 @@ namespace ZombieShooter
         public static bool Active { get; private set; }
 
         GameManager _gm;
-        bool _passive;   // -passive: never fire, so zombies reach and attack the player
+        bool _passive;
+        bool _showcase;  // -gunshowcase: hold each gun up for screenshots   // -passive: never fire, so zombies reach and attack the player
         float _t, _nextLog, _duration = 90f, _fpsAccum;
         int _frames;
 
@@ -31,6 +32,7 @@ namespace ZombieShooter
             int i = System.Array.IndexOf(args, "-smoketime");
             if (i >= 0 && i + 1 < args.Length && float.TryParse(args[i + 1], out var d)) s._duration = d;
             s._passive = System.Array.IndexOf(args, "-passive") >= 0;
+            s._showcase = System.Array.IndexOf(args, "-gunshowcase") >= 0;
             gm.Player.God = System.Array.IndexOf(args, "-god") >= 0;
             if (System.Array.IndexOf(args, "-lowgfx") >= 0)
             {
@@ -87,6 +89,14 @@ namespace ZombieShooter
         void Bot()
         {
             var ws = _gm.Weapons;
+            if (_showcase)
+            {
+                ws.UnlockForWave(99);
+                ws.AutoTrigger = false;
+                ws.Select((int)(_t / 8f) % ws.Weapons.Count);
+                _gm.Player.AimAt(_gm.Player.transform.position + new Vector3(0, 1.2f, 10f));
+                return;
+            }
             for (int i = ws.Weapons.Count - 1; i >= 0; i--)
             {
                 var w = ws.Weapons[i];
@@ -103,7 +113,7 @@ namespace ZombieShooter
             }
             if (target == null || _passive) { ws.AutoTrigger = false; if (target != null) _gm.Player.AimAt(target.transform.position + Vector3.up); return; }
 
-            var head = target.transform.Find("Head");
+            var head = Models.FindDeep(target.transform, "Head");
             _gm.Player.AimAt(head != null ? head.position : target.transform.position + Vector3.up);
             // Semi-auto guns need the trigger released between shots.
             ws.AutoTrigger = ws.Current.Auto || Time.frameCount % 2 == 0;

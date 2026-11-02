@@ -1,0 +1,39 @@
+# Credits
+
+Dead Zone uses these third-party assets. CC0 and Public Domain assets need no credit; they're listed anyway.
+CC-BY and OGA-BY assets **require** this attribution.
+
+## 3D models (via [Poly Pizza](https://poly.pizza))
+
+| Asset | Author | License | Source |
+|---|---|---|---|
+| Zombie (walker / brute / boss) | bachosoftdesign | CC-BY 3.0 | https://poly.pizza/m/xqEzosAVYX |
+| Zombie (runner) | Quaternius | CC0 | https://poly.pizza/m/JoBvxIUpZP |
+| Glock | J-Toastie | CC-BY 3.0 | https://poly.pizza/m/q3lsX3tSta |
+| Mossberg 590A1 | J-Toastie | CC-BY 3.0 | https://poly.pizza/m/eAh1oHY32T |
+| AKM | J-Toastie | CC-BY 3.0 | https://poly.pizza/m/ZBBoDqAn0A |
+| Dumpster | KolosStudios | CC-BY 3.0 | https://poly.pizza/m/ASkP8wjEGs |
+| Shipping Container | Clint Chilcott | CC-BY 3.0 | https://poly.pizza/m/dlBoC4Wkzp2 |
+| Broken Car, Police Car, Exploding Barrel, Street Light, Trash Bags, Tires, Barrier Large | Quaternius | Public Domain (CC0) | https://poly.pizza/u/Quaternius |
+
+## Textures
+
+| Asset | Author | License | Source |
+|---|---|---|---|
+| asphalt_02, concrete_wall_003 | Poly Haven | CC0 | https://polyhaven.com/textures |
+
+## Sound
+
+| Asset | Author | License | Source |
+|---|---|---|---|
+| The Free Firearm Sound Library (1911, Benelli Nova, AK-47 recordings) | bart / The Free Firearm Sound Library | CC0 | https://opengameart.org/content/the-free-firearm-sound-library |
+| Zombies Sound Pack | artisticdude | CC0 | https://opengameart.org/content/zombies-sound-pack |
+| Horror Sound Effects Library (zombie/monster voices, bone cracks, screams, breathing, crows ambience, lose jingle) | Little Robot Sound Factory, www.littlerobotsoundfactory.com | CC-BY 3.0 | https://opengameart.org/content/horror-sound-effects-library |
+| Fleshy Fight Sounds: "Additional Sound FX by Will Leamon" | Will Leamon | OGA-BY 3.0 | https://opengameart.org/content/fleshy-fight-sounds |
+| Impact (stone/metal/wood/meat) | qubodup | CC0 | https://opengameart.org/content/impact |
+| Fantozzi's Footsteps (Grass/Sand & Stone) | qubodup (from Fantozzi on freesound) | CC0 | https://opengameart.org/content/fantozzis-footsteps-grasssand-stone |
+| Gun reload sounds | SpringySpringo | CC0 | https://opengameart.org/content/gun-reload-sounds |
+| Crickets Ambient Noise (loopable) | Wolfgang_ (Ted Kerr) | CC0 | https://opengameart.org/content/crickets-ambient-noise-loopable |
+
+`tools/build_sfx.py` cuts, layers and normalizes the raw recordings into the clips in `Assets/Resources/Audio/`.
+The wind bed, wave horn, UI blips and brass-casing tinks are synthesized in code (`Sfx.cs`).

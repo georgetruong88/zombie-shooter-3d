@@ -4,14 +4,16 @@ using UnityEngine;
 namespace ZombieShooter
 {
     /// <summary>
-    /// Builds the night-time parking-lot arena: ground, perimeter walls, wrecked cars, crates,
-    /// concrete barriers, street lights and burning barrels. Returns the zombie spawn points.
+    /// Builds the night-time parking-lot arena: PBR asphalt ground and concrete perimeter walls,
+    /// wrecked cars, an abandoned police cruiser with flashing lights, shipping containers, dumpsters,
+    /// trash, tyre piles, chain-link barriers, burning barrels and sodium street lamps.
+    /// Returns the zombie spawn points.
     /// </summary>
     public static class Arena
     {
         public const float Half = 40f;        // arena is 80 x 80 m
         const float ObstacleRadius = 31f;     // keep cover away from the spawn ring so zombies never rise inside a car
-        public static readonly Color FogColor = new Color(0.07f, 0.08f, 0.11f);
+        public static readonly Color FogColor = new Color(0.045f, 0.05f, 0.065f);
 
         public static List<Vector3> Build(Transform root)
         {
@@ -24,27 +26,32 @@ namespace ZombieShooter
             BuildWalls(root);
 
             var placed = new List<Vector3> { Vector3.zero };  // keep the player start clear
-            for (int i = 0; i < 9; i++) if (TryPlace(placed, 6f, out var p)) Car(root, p, Random.Range(0f, 360f));
-            for (int i = 0; i < 14; i++) if (TryPlace(placed, 3.5f, out var p)) CrateStack(root, p);
-            for (int i = 0; i < 10; i++) if (TryPlace(placed, 3.5f, out var p)) Barrier(root, p, Random.Range(0f, 180f));
-            for (int i = 0; i < 6; i++) if (TryPlace(placed, 3f, out var p)) Barrel(root, p);
 
-            // Street lights in a fixed ring so the arena is evenly (dimly) lit.
+            // Big cover first, then clutter.
+            for (int i = 0; i < 3; i++) if (TryPlace(placed, 9f, out var p)) Models.Prop("Props/container", root, p, Random.Range(0, 4) * 90f + Random.Range(-8f, 8f), fit: 6.1f);
+            if (TryPlace(placed, 8f, out var cop)) PoliceCar(root, cop, Random.Range(0f, 360f));
+            for (int i = 0; i < 8; i++) if (TryPlace(placed, 6f, out var p)) Models.Prop("Props/broken_car", root, p, Random.Range(0f, 360f), fit: 4.7f);
+            for (int i = 0; i < 4; i++) if (TryPlace(placed, 5f, out var p)) DumpsterCluster(root, p, Random.Range(0f, 360f));
+            for (int i = 0; i < 9; i++) if (TryPlace(placed, 4f, out var p)) Models.Prop("Props/barrier_fence", root, p, Random.Range(0f, 180f), fit: 3.6f);
+            for (int i = 0; i < 6; i++) if (TryPlace(placed, 3f, out var p)) Models.Prop("Props/tires", root, p, Random.Range(0f, 360f), fit: 1.6f);
+            for (int i = 0; i < 6; i++) if (TryPlace(placed, 3f, out var p)) BurningBarrel(root, p);
+
+            // Street lamps in a ring so the lot is evenly (dimly) lit.
             for (int i = 0; i < 6; i++)
             {
                 float a = i * Mathf.PI * 2f / 6f + 0.3f;
-                StreetLight(root, new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * 20f);
+                StreetLight(root, new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a)) * 20f, a);
             }
 
             // Moonlight.
             var moon = new GameObject("Moon").AddComponent<Light>();
             moon.transform.SetParent(root);
             moon.type = LightType.Directional;
-            moon.color = new Color(0.55f, 0.63f, 0.9f);
-            moon.intensity = 0.45f;
+            moon.color = new Color(0.55f, 0.65f, 0.95f);
+            moon.intensity = 0.35f;
             moon.shadows = LightShadows.Soft;
-            moon.shadowStrength = 0.75f;
-            moon.transform.rotation = Quaternion.Euler(38f, -30f, 0f);
+            moon.shadowStrength = 0.85f;
+            moon.transform.rotation = Quaternion.Euler(42f, -30f, 0f);
 
             // Spawn ring just inside the walls.
             var spawns = new List<Vector3>();
@@ -52,7 +59,6 @@ namespace ZombieShooter
             {
                 float a = i * Mathf.PI * 2f / 16f;
                 var dir = new Vector3(Mathf.Cos(a), 0, Mathf.Sin(a));
-                // project onto the square so points hug the walls
                 float scale = (Half - 3f) / Mathf.Max(Mathf.Abs(dir.x), Mathf.Abs(dir.z));
                 spawns.Add(dir * scale);
             }
@@ -66,17 +72,19 @@ namespace ZombieShooter
         {
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogDensity = 0.032f;
+            RenderSettings.fogDensity = 0.034f;
             RenderSettings.fogColor = FogColor;
-            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.13f, 0.15f, 0.21f);
+            RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
+            RenderSettings.ambientSkyColor = new Color(0.09f, 0.11f, 0.17f);
+            RenderSettings.ambientEquatorColor = new Color(0.06f, 0.065f, 0.08f);
+            RenderSettings.ambientGroundColor = new Color(0.03f, 0.03f, 0.035f);
             RenderSettings.skybox = null;
         }
 
         /// <summary>Rejection-sample a free spot inside the obstacle radius.</summary>
         static bool TryPlace(List<Vector3> placed, float minDist, out Vector3 pos)
         {
-            for (int attempt = 0; attempt < 40; attempt++)
+            for (int attempt = 0; attempt < 60; attempt++)
             {
                 var c = Random.insideUnitCircle * ObstacleRadius;
                 pos = new Vector3(c.x, 0, c.y);
@@ -91,33 +99,36 @@ namespace ZombieShooter
             return false;
         }
 
+        /// <summary>PBR material from Resources (created by ProjectSetup), with a tiling override; falls back to flat colour.</summary>
+        static Material Pbr(string name, Vector2 tiling, Color fallback)
+        {
+            var template = Resources.Load<Material>(name);
+            if (template == null) return Art.Mat(fallback, 0.2f);
+            var m = new Material(template);
+            m.mainTextureScale = tiling;
+            return m;
+        }
+
         static void BuildGround(Transform root)
         {
             float size = Half * 2f + 10f;
-            Art.Box(root, new Vector3(0, -0.5f, 0), new Vector3(size, 1f, size), Art.Mat(new Color(0.15f, 0.16f, 0.17f), 0.25f), true, "Ground");
+            var asphalt = Pbr("ZS_Asphalt", new Vector2(size / 3.5f, size / 3.5f), new Color(0.15f, 0.16f, 0.17f));
+            Art.Box(root, new Vector3(0, -0.5f, 0), new Vector3(size, 1f, size), asphalt, true, "Ground");
 
             // Faded parking bay lines.
-            var paint = Art.Mat(new Color(0.55f, 0.52f, 0.35f), 0.1f);
+            var paint = Art.Mat(new Color(0.42f, 0.4f, 0.3f), 0.15f);
             for (int row = -1; row <= 1; row += 2)
                 for (int i = -6; i <= 6; i++)
-                    Art.Box(root, new Vector3(i * 5f, 0.005f, row * 14f), new Vector3(0.15f, 0.01f, 5f), paint);
-
-            // Dark asphalt patches for visual variety.
-            var patch = Art.Mat(new Color(0.1f, 0.1f, 0.11f), 0.4f);
-            for (int i = 0; i < 18; i++)
-            {
-                var c = Random.insideUnitCircle * (Half - 4f);
-                var g = Art.Prim(PrimitiveType.Cylinder, root, new Vector3(c.x, 0.004f, c.y),
-                                 new Vector3(Random.Range(2f, 6f), 0.002f, Random.Range(2f, 6f)), patch);
-                g.transform.rotation = Quaternion.Euler(0, Random.Range(0f, 360f), 0);
-            }
+                {
+                    var line = Art.Box(root, new Vector3(i * 5f, 0.004f, row * 14f), new Vector3(0.14f, 0.004f, 5f), paint);
+                    line.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                }
         }
 
         static void BuildWalls(Transform root)
         {
-            var wall = Art.Mat(new Color(0.25f, 0.24f, 0.23f), 0.05f);
-            var trim = Art.Mat(new Color(0.4f, 0.12f, 0.1f), 0.1f);
             float h = 4.5f, len = Half * 2f + 1f;
+            var concrete = Pbr("ZS_Concrete", new Vector2(len / 3f, h / 3f), new Color(0.25f, 0.24f, 0.23f));
             var defs = new[]
             {
                 (new Vector3(0, h / 2, Half), new Vector3(len, h, 1f)),
@@ -125,103 +136,102 @@ namespace ZombieShooter
                 (new Vector3(Half, h / 2, 0), new Vector3(1f, h, len)),
                 (new Vector3(-Half, h / 2, 0), new Vector3(1f, h, len)),
             };
-            foreach (var (pos, scale) in defs)
+            foreach (var (pos, scale) in defs) Art.Box(root, pos, scale, concrete, true, "Wall");
+        }
+
+        /// <summary>Dumpster with trash bags piled around it.</summary>
+        static void DumpsterCluster(Transform root, Vector3 pos, float yaw)
+        {
+            Models.Prop("Props/dumpster", root, pos, yaw, fit: 2.2f);
+            var rot = Quaternion.Euler(0, yaw, 0);
+            int bags = Random.Range(1, 4);
+            for (int i = 0; i < bags; i++)
             {
-                Art.Box(root, pos, scale, wall, true, "Wall");
-                Art.Box(root, pos + Vector3.up * (h / 2f - 0.2f), scale + new Vector3(0.1f, -h + 0.4f, 0.1f), trim);
+                var off = rot * new Vector3(Random.Range(-1.4f, 1.4f), 0, Random.Range(1.1f, 1.7f) * (Random.value < 0.5f ? 1 : -1));
+                Models.Prop("Props/trash_bags", root, pos + off, Random.Range(0f, 360f), fit: Random.Range(0.8f, 1.1f), collider: false);
             }
         }
 
-        /// <summary>Wrecked car: body + cabin (both solid), wheels, dead headlights.</summary>
-        static void Car(Transform root, Vector3 pos, float yaw)
+        /// <summary>Abandoned cruiser with red/blue lights strobing on the roof.</summary>
+        static void PoliceCar(Transform root, Vector3 pos, float yaw)
         {
-            var car = new GameObject("Car").transform;
-            car.SetParent(root);
-            car.position = pos;
-            car.rotation = Quaternion.Euler(0, yaw, Random.Range(-3f, 3f));
-            var paint = Art.Mat(Color.HSVToRGB(Random.value, 0.45f, 0.35f), 0.55f);
-            var glass = Art.Mat(new Color(0.05f, 0.07f, 0.09f), 0.9f);
-            var tyre = Art.Mat(new Color(0.04f, 0.04f, 0.04f), 0.1f);
-            Art.Box(car, new Vector3(0, 0.7f, 0), new Vector3(2f, 0.8f, 4.3f), paint, true);
-            Art.Box(car, new Vector3(0, 1.4f, -0.2f), new Vector3(1.8f, 0.65f, 2.2f), paint, true);
-            Art.Box(car, new Vector3(0, 1.4f, -0.2f), new Vector3(1.85f, 0.5f, 2.0f), glass);
-            Art.Box(car, new Vector3(0, 1.42f, 0.92f), new Vector3(1.6f, 0.45f, 0.02f), glass);
-            foreach (float x in new[] { -0.95f, 0.95f })
-                foreach (float z in new[] { -1.35f, 1.35f })
-                {
-                    var w = Art.Prim(PrimitiveType.Cylinder, car, new Vector3(x, 0.38f, z), new Vector3(0.75f, 0.15f, 0.75f), tyre);
-                    w.transform.localRotation = Quaternion.Euler(0, 0, 90);
-                }
-            var lamp = Art.Mat(new Color(0.9f, 0.85f, 0.6f), 0.8f, 0.4f);
-            Art.Box(car, new Vector3(-0.65f, 0.8f, 2.16f), new Vector3(0.4f, 0.18f, 0.02f), lamp);
-            Art.Box(car, new Vector3(0.65f, 0.8f, 2.16f), new Vector3(0.4f, 0.18f, 0.02f), lamp);
+            var car = Models.Prop("Props/police_car", root, pos, yaw, fit: 4.7f);
+            var b = Models.RendererBounds(car.transform);
+            var red = MakeLight(car.transform, b.center + Vector3.up * (b.extents.y + 0.3f) + car.transform.right * 0.4f, new Color(1f, 0.1f, 0.08f), 9f, 0f);
+            var blue = MakeLight(car.transform, b.center + Vector3.up * (b.extents.y + 0.3f) - car.transform.right * 0.4f, new Color(0.15f, 0.3f, 1f), 9f, 0f);
+            var s = car.AddComponent<Strobe>();
+            s.A = red; s.B = blue;
         }
 
-        static void CrateStack(Transform root, Vector3 pos)
+        /// <summary>Hazard drum with a fire inside: glowing embers, flickering orange light.</summary>
+        static void BurningBarrel(Transform root, Vector3 pos)
         {
-            var wood = Art.Mat(new Color(0.42f, 0.29f, 0.16f), 0.05f);
-            var dark = Art.Mat(new Color(0.3f, 0.2f, 0.1f), 0.05f);
-            int n = Random.Range(1, 4);
-            float top = 0f;   // stack height so far: each crate sits on the one below
-            for (int i = 0; i < n; i++)
+            var barrel = Models.Prop("Props/hazard_barrel", root, pos, Random.Range(0f, 360f), fit: 0.95f, fitHeight: true);
+            var fire = Art.Mat(new Color(1f, 0.42f, 0.08f), 0f, 4f);
+            for (int i = 0; i < 4; i++)
             {
-                float s = Random.Range(1f, 1.4f) * (i == 0 ? 1f : 0.85f);
-                var off = i == 0 ? Vector3.zero : new Vector3(Random.Range(-0.15f, 0.15f), 0, Random.Range(-0.15f, 0.15f));
-                float y = top + s / 2f;
-                top += s;
-                var c = Art.Box(root, pos + off + Vector3.up * y, Vector3.one * s, i % 2 == 0 ? wood : dark, true, "Crate");
-                c.transform.rotation = Quaternion.Euler(0, Random.Range(0f, 90f), 0);
-            }
-        }
-
-        static void Barrier(Transform root, Vector3 pos, float yaw)
-        {
-            var concrete = Art.Mat(new Color(0.48f, 0.47f, 0.44f), 0.05f);
-            var stripe = Art.Mat(new Color(0.8f, 0.6f, 0.1f), 0.2f);
-            var b = new GameObject("Barrier").transform;
-            b.SetParent(root);
-            b.position = pos;
-            b.rotation = Quaternion.Euler(0, yaw, 0);
-            Art.Box(b, new Vector3(0, 0.5f, 0), new Vector3(3f, 1f, 0.6f), concrete, true);
-            Art.Box(b, new Vector3(0, 0.75f, 0), new Vector3(3.02f, 0.15f, 0.62f), stripe);
-        }
-
-        /// <summary>Rusty oil drum with a fire and flickering orange light.</summary>
-        static void Barrel(Transform root, Vector3 pos)
-        {
-            var rust = Art.Mat(new Color(0.35f, 0.15f, 0.08f), 0.2f);
-            var fire = Art.Mat(new Color(1f, 0.45f, 0.1f), 0f, 3f);
-            Art.Prim(PrimitiveType.Cylinder, root, pos + Vector3.up * 0.5f, new Vector3(0.75f, 0.5f, 0.75f), rust, true, "Barrel");
-            for (int i = 0; i < 3; i++)
-            {
-                var f = Art.Prim(PrimitiveType.Sphere, root, pos + new Vector3(Random.Range(-0.15f, 0.15f), 1.05f + i * 0.12f, Random.Range(-0.15f, 0.15f)),
-                                 Vector3.one * (0.45f - i * 0.12f), fire);
+                var f = Art.Prim(PrimitiveType.Sphere, barrel.transform,
+                                 new Vector3(Random.Range(-0.12f, 0.12f), 0.98f + i * 0.1f, Random.Range(-0.12f, 0.12f)),
+                                 Vector3.one * (0.42f - i * 0.09f), fire);
                 f.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                f.AddComponent<FireLick>();
             }
-            var l = new GameObject("Fire Light").AddComponent<Light>();
-            l.transform.SetParent(root);
-            l.transform.position = pos + Vector3.up * 1.6f;
-            l.type = LightType.Point;
-            l.color = new Color(1f, 0.5f, 0.2f);
-            l.range = 11f;
-            l.intensity = 2.2f;
+            var l = MakeLight(root, pos + Vector3.up * 1.6f, new Color(1f, 0.5f, 0.2f), 11f, 2.4f);
             l.gameObject.AddComponent<Flicker>();
         }
 
-        static void StreetLight(Transform root, Vector3 pos)
+        static void StreetLight(Transform root, Vector3 pos, float angle)
         {
-            var metal = Art.Mat(new Color(0.2f, 0.21f, 0.22f), 0.4f);
-            var bulb = Art.Mat(new Color(1f, 0.8f, 0.5f), 0.5f, 2.5f);
-            Art.Prim(PrimitiveType.Cylinder, root, pos + Vector3.up * 3f, new Vector3(0.18f, 3f, 0.18f), metal, true, "Lamp Post");
-            Art.Box(root, pos + new Vector3(0, 6f, 0.5f), new Vector3(0.25f, 0.12f, 1.2f), metal);
-            Art.Box(root, pos + new Vector3(0, 5.92f, 0.9f), new Vector3(0.35f, 0.06f, 0.5f), bulb);
-            var l = new GameObject("Street Light").AddComponent<Light>();
-            l.transform.SetParent(root);
-            l.transform.position = pos + new Vector3(0, 5.6f, 0.9f);
+            // Face the lamp arm toward the centre of the lot.
+            float yaw = Mathf.Atan2(-pos.x, -pos.z) * Mathf.Rad2Deg;
+            var pole = Models.Prop("Props/street_light", root, pos, yaw, fit: 6.2f, fitHeight: true);
+            var b = Models.RendererBounds(pole.transform);
+            // The lamp head is the far end of the arm from the pole.
+            var toArm = new Vector3(b.center.x - pos.x, 0, b.center.z - pos.z);
+            var lampPos = pos + toArm * 2f + Vector3.up * (b.max.y - 0.35f);
+            var l = MakeLight(root, lampPos, new Color(1f, 0.72f, 0.42f), 19f, 3.2f);
+            l.shadows = LightShadows.None;
+        }
+
+        static Light MakeLight(Transform parent, Vector3 pos, Color color, float range, float intensity)
+        {
+            var l = new GameObject("Light").AddComponent<Light>();
+            l.transform.SetParent(parent, true);
+            l.transform.position = pos;
             l.type = LightType.Point;
-            l.color = new Color(1f, 0.78f, 0.5f);
-            l.range = 17f;
-            l.intensity = 2.6f;
+            l.color = color;
+            l.range = range;
+            l.intensity = intensity;
+            return l;
+        }
+    }
+
+    /// <summary>Alternating red/blue police strobe.</summary>
+    public class Strobe : MonoBehaviour
+    {
+        public Light A, B;
+        void Update()
+        {
+            float t = Time.time * 2.2f;
+            bool phase = Mathf.Repeat(t, 1f) < 0.5f;
+            // Double-flash pattern: two quick pulses per phase.
+            float pulse = Mathf.Repeat(t * 4f, 1f) < 0.55f ? 1f : 0.05f;
+            if (A != null) A.intensity = phase ? 4.5f * pulse : 0f;
+            if (B != null) B.intensity = phase ? 0f : 4.5f * pulse;
+        }
+    }
+
+    /// <summary>Makes fire blobs wobble and pulse so barrel fires feel alive.</summary>
+    public class FireLick : MonoBehaviour
+    {
+        Vector3 _base, _basePos;
+        float _seed;
+        void Start() { _base = transform.localScale; _basePos = transform.localPosition; _seed = Random.value * 50f; }
+        void Update()
+        {
+            float t = Time.time * 5f + _seed;
+            transform.localScale = _base * (0.75f + 0.45f * Mathf.PerlinNoise(t, _seed));
+            transform.localPosition = _basePos + new Vector3(Mathf.PerlinNoise(t, 1) - 0.5f, Mathf.PerlinNoise(t, 2) * 0.6f, Mathf.PerlinNoise(t, 3) - 0.5f) * 0.12f;
         }
     }
 }

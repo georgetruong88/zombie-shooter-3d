@@ -1,7 +1,13 @@
 # Dead Zone — 3D Zombie Shooter (Unity 6.3 LTS)
 
-First-person wave-survival zombie shooter. The whole game is built from C# at runtime: arena, zombies, guns, procedural sound, HUD.
-There are no imported models, textures or audio files, and no hand-authored prefabs.
+First-person wave-survival zombie shooter set in a foggy parking lot at night. The scene is assembled from C# at runtime.
+It uses real assets (all free, see [CREDITS.md](CREDITS.md)):
+
+- **Zombies:** rigged, animated models (walk, run, attack, headbutt, flinch, two deaths, boss scream), driven by a Playables cross-fader. Walk and run speed is matched to movement so feet don't slide. The headshot hitbox follows the animated head bone.
+- **Guns:** Glock, Mossberg 590A1 and AKM models. Spent brass and shotgun shells eject with physics and tinkle when they land.
+- **Recorded sound:** real 1911, Benelli Nova and AK-47 shots, layered close-mic plus distant echo. Also reloads, dry-fire, flesh and bone impacts, surface ricochets, zombie moans/attacks/deaths, monster roars, concrete footsteps, pain cries, panic breathing at low HP, and a cricket and crow night ambience. A city reverb zone covers the arena, and distant zombies are muffled by a low-pass filter.
+- **World:** PBR asphalt and concrete (Poly Haven), wrecked cars, a police car with strobing lights, containers, dumpsters, trash, tyres, chain-link barriers, burning barrels and sodium street lamps.
+- **Rendering:** deferred lighting, soft shadows, a weapon-mounted flashlight (F), bullet-hole and blood decals, and post-processing (ACES grade, bloom, ambient occlusion, vignette, grain).
 
 ## Run it
 
@@ -29,7 +35,9 @@ Last verified on 2026-11-02 in Xvfb with llvmpipe at 640×360, running 55–90 F
 - **Active run, 120 s:** reached wave 4 with 33 kills and the shotgun unlocked at wave 3.
 - **Passive run, 60 s:** all 8 wave-1 zombies walked about 39 m through cover to the player and hit for melee damage.
 
-Player flags: `-smoketest`, `-smoketime N`, `-god`, `-lowgfx` (no shadows, 2 pixel lights), `-passive`.
+Player flags: `-smoketest`, `-smoketime N`, `-god`, `-lowgfx` (forward rendering, no shadows/AO), `-passive`, `-gunshowcase` (cycles view models for screenshots).
+
+On the real Iris Xe GPU at full quality, a 45 s bot run at 1280×720 held 58–60 FPS (2026-11-03).
 
 ## Controls
 
@@ -40,6 +48,7 @@ Player flags: `-smoketest`, `-smoketime N`, `-god`, `-lowgfx` (no shadows, 2 pix
 | Space | jump |
 | Mouse | aim, LMB fire (hold for rifle) |
 | R | reload |
+| F | flashlight |
 | 1 / 2 / 3, wheel | switch weapon |
 | Esc / P | pause (−/+ change mouse sensitivity, Q quit) |
 
@@ -71,12 +80,16 @@ Player flags: `-smoketest`, `-smoketime N`, `-god`, `-lowgfx` (no shadows, 2 pix
 | `Arena.cs` | night parking lot: fog, moonlight, walls, cars, crates, barriers, street lights, burning barrels, spawn ring |
 | `Pickup.cs` | health / ammo drops |
 | `Hud.cs` | OnGUI HUD and menus |
-| `Sfx.cs` | all sound effects synthesised at startup (gunshots, groans, wind, etc.) |
+| `Sfx.cs` | recorded clip library (by category) + synthesized wind, horn and casing tinks; 3D one-shots |
+| `Models.cs` | loads, scales and centres the glTF models; `ModelAnimator` Playables cross-fader |
+| `Decals.cs` | bullet holes, blood splatter and pools (pooled cutout quads) |
+| `PostFX.cs` | post-processing profile (grade, bloom, AO, vignette, grain) |
+| `tools/build_sfx.py` | builds `Resources/Audio` from the downloaded recordings |
 | `Art.cs` | material cache, primitive helpers, debris particles, flicker light |
 | `Editor/ProjectSetup.cs` | creates the main scene and the `Resources` template materials (these keep Standard/Sprites shaders in builds), registers the scene, makes sure the legacy Input Manager is enabled |
 | `Editor/BuildScript.cs` | menu/CLI builds |
 | `SmokeTest.cs` | `-smoketest` bot for headless gameplay checks |
 
-Uses the Built-in Render Pipeline and legacy `UnityEngine.Input`, with no package dependencies beyond the built-in modules.
+Uses the Built-in Render Pipeline, legacy `UnityEngine.Input`, glTFast (model import) and Post Processing v2.
 If the console says *"You are trying to read Input using the UnityEngine.Input class…"*, set
 Project Settings → Player → **Active Input Handling = Both** and restart. `ProjectSetup` tries to do this automatically.

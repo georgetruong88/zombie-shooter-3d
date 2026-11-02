@@ -30,6 +30,9 @@ namespace ZombieShooter
             if (_popups.Count > 5) _popups.RemoveAt(0);
         }
 
+        /// <summary>Current damage-flash level 0..1 (decays over ~0.7 s).</summary>
+        public float DamageAmount => _damage;
+
         public void DamageFlash(float amount) => _damage = Mathf.Min(1f, _damage + Mathf.Max(0.25f, amount));
         public void HitMarker(bool head) { _hitT = 0.15f; _hitHead = head; }
 
@@ -230,7 +233,7 @@ namespace ZombieShooter
             string controls =
                 "WASD  move        SHIFT  sprint        SPACE  jump\n" +
                 "MOUSE  aim / shoot        R  reload        1 2 3 / WHEEL  switch weapon\n" +
-                "ESC  pause        Headshots deal double damage";
+                "F  flashlight        ESC  pause        Headshots deal double damage";
             Text(new Rect(0, H * 0.52f, W, S(120)), controls, 22, new Color(1, 1, 1, 0.85f), TextAnchor.MiddleCenter, false);
             Text(new Rect(0, H * 0.72f, W, S(50)), "CLICK TO START", 38, new Color(1f, 0.85f, 0.4f, pulse));
             if (gm.HighScore > 0)

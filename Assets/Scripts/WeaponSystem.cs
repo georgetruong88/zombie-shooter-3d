@@ -18,21 +18,32 @@ namespace ZombieShooter
         public float ReloadTime;
         public float Recoil;           // view kick in degrees
         public float Pitch = 1f;
-        public AudioClip Clip;
+        public AudioClip Clip;         // synthesized fallback if the recorded set is missing
         public int UnlockWave;
+
+        // presentation
+        public string Model;           // Resources/Models path
+        public float Length;           // real-world length in metres (the model is scaled to this)
+        public bool MuzzleAtMinX;      // model's barrel points along -X instead of +X
+        public Vector3 Hold;           // view-model position relative to the camera
+        public string ShotSound, ReloadSound;
+        public Color CasingColor;
+        public Vector3 CasingSize;
+        public float CasingDelay;      // pump/bolt actions eject later than semi-autos
 
         // live state
         public int Mag, Reserve;
         public bool Unlocked;
         public GameObject View;
-        public Transform Muzzle;
+        public Transform Muzzle, Ejector;
 
         public bool InfiniteReserve => MaxReserve < 0;
     }
 
     /// <summary>
-    /// Hitscan weapons: pistol, shotgun, assault rifle. Handles switching, firing, reloading,
-    /// tracers, muzzle flash, impacts and the procedural view-model animation.
+    /// Hitscan weapons (Glock, Mossberg 590 shotgun, AKM) with real gun models and recorded sounds.
+    /// Handles switching, firing, reloading, tracers, muzzle flash, ejected casings, surface impacts,
+    /// bullet-hole decals, the procedural view-model animation and the weapon-mounted flashlight.
     /// </summary>
     public class WeaponSystem : MonoBehaviour
     {
@@ -40,22 +51,22 @@ namespace ZombieShooter
         public int CurrentIndex { get; private set; }
         public WeaponDef Current => Weapons[CurrentIndex];
         public bool Reloading { get; private set; }
-        /// <summary>Holds the trigger without a mouse (used by the smoke-test bot).</summary>
-        public bool AutoTrigger;
-        /// <summary>Switches to a weapon slot if it's unlocked (used by the smoke-test bot).</summary>
-        public void Select(int index) { if (index != CurrentIndex) Equip(index); }
         public float ReloadProgress => Reloading ? 1f - Mathf.Clamp01((_reloadEnd - Time.time) / Current.ReloadTime) : 0f;
         /// <summary>Effective spread in degrees (drives the dynamic crosshair).</summary>
         public float CurrentSpread => Current.Spread + _bloom + (_player.Moving ? 1.2f : 0f) + (_player.Sprinting ? 2f : 0f);
+        /// <summary>Holds the trigger without a mouse (used by the smoke-test bot).</summary>
+        public bool AutoTrigger;
+        public bool FlashlightOn => _flashlight != null && _flashlight.enabled;
 
-        static readonly Vector3 ViewBase = new Vector3(0.2f, -0.2f, 0.42f);
+        const int MaxCasings = 40;
 
         PlayerController _player;
         Camera _cam;
         Transform _viewRoot;
         AudioSource _audio;
-        Light _flashLight;
+        Light _flashLight, _flashlight;
         GameObject _flashMesh;
+        readonly Queue<GameObject> _casings = new Queue<GameObject>();
         float _nextFire, _reloadEnd, _bloom, _kick, _switchT = 1f, _flashT, _swayX, _swayY;
 
         void Awake()
@@ -64,12 +75,34 @@ namespace ZombieShooter
             _cam = _player.Cam;
             _audio = gameObject.AddComponent<AudioSource>();
             _audio.spatialBlend = 0f;
+            _audio.reverbZoneMix = 0.35f;   // recordings already carry their own outdoor tail
 
-            _viewRoot = Art.Pivot(_cam.transform, ViewBase, "View Model");
+            _viewRoot = Art.Pivot(_cam.transform, Vector3.zero, "View Model");
 
-            Weapons.Add(new WeaponDef { Name = "PISTOL", Damage = 34, FireInterval = 0.16f, MagSize = 12, MaxReserve = -1, Spread = 0.5f, BloomPerShot = 0.8f, ReloadTime = 1.1f, Recoil = 1.8f, Pitch = 1.1f, Clip = Sfx.Pistol, UnlockWave = 1 });
-            Weapons.Add(new WeaponDef { Name = "SHOTGUN", Damage = 17, Pellets = 9, FireInterval = 0.8f, MagSize = 6, MaxReserve = 36, Spread = 5.5f, BloomPerShot = 0f, ReloadTime = 1.9f, Recoil = 6.5f, Pitch = 0.85f, Clip = Sfx.Shotgun, UnlockWave = 3 });
-            Weapons.Add(new WeaponDef { Name = "RIFLE", Damage = 26, FireInterval = 0.095f, Auto = true, MagSize = 30, MaxReserve = 180, Spread = 0.7f, BloomPerShot = 0.32f, ReloadTime = 1.6f, Recoil = 1.1f, Pitch = 1f, Clip = Sfx.Rifle, UnlockWave = 5 });
+            Weapons.Add(new WeaponDef
+            {
+                Name = "PISTOL", Damage = 34, FireInterval = 0.16f, MagSize = 15, MaxReserve = -1, Spread = 0.5f, BloomPerShot = 0.8f,
+                ReloadTime = 1.4f, Recoil = 2.2f, Pitch = 1f, Clip = Sfx.Pistol, UnlockWave = 1,
+                Model = "Weapons/glock", Length = 0.19f, MuzzleAtMinX = true, Hold = new Vector3(0.14f, -0.13f, 0.32f),
+                ShotSound = "gun_pistol", ReloadSound = "reload_pistol",
+                CasingColor = new Color(0.78f, 0.6f, 0.25f), CasingSize = new Vector3(0.01f, 0.0095f, 0.01f)
+            });
+            Weapons.Add(new WeaponDef
+            {
+                Name = "SHOTGUN", Damage = 17, Pellets = 9, FireInterval = 0.85f, MagSize = 6, MaxReserve = 36, Spread = 5.5f, BloomPerShot = 0f,
+                ReloadTime = 2.1f, Recoil = 7f, Pitch = 1f, Clip = Sfx.Shotgun, UnlockWave = 3,
+                Model = "Weapons/mossberg", Length = 0.95f, Hold = new Vector3(0.19f, -0.2f, 0.47f),
+                ShotSound = "gun_shotgun", ReloadSound = "reload_shotgun",
+                CasingColor = new Color(0.6f, 0.08f, 0.06f), CasingSize = new Vector3(0.02f, 0.034f, 0.02f), CasingDelay = 0.35f
+            });
+            Weapons.Add(new WeaponDef
+            {
+                Name = "RIFLE", Damage = 26, FireInterval = 0.1f, Auto = true, MagSize = 30, MaxReserve = 180, Spread = 0.7f, BloomPerShot = 0.32f,
+                ReloadTime = 2.0f, Recoil = 1.2f, Pitch = 1f, Clip = Sfx.Rifle, UnlockWave = 5,
+                Model = "Weapons/akm", Length = 0.82f, Hold = new Vector3(0.19f, -0.19f, 0.44f),
+                ShotSound = "gun_rifle", ReloadSound = "reload_rifle",
+                CasingColor = new Color(0.72f, 0.55f, 0.22f), CasingSize = new Vector3(0.011f, 0.019f, 0.011f)
+            });
 
             foreach (var w in Weapons)
             {
@@ -82,13 +115,26 @@ namespace ZombieShooter
             // Muzzle flash: a light plus a glowing blob, both repositioned onto the active gun's muzzle.
             _flashLight = new GameObject("Muzzle Light").AddComponent<Light>();
             _flashLight.type = LightType.Point;
-            _flashLight.color = new Color(1f, 0.75f, 0.4f);
-            _flashLight.range = 9f;
-            _flashLight.intensity = 4f;
+            _flashLight.color = new Color(1f, 0.72f, 0.38f);
+            _flashLight.range = 10f;
+            _flashLight.intensity = 5f;
             _flashLight.enabled = false;
-            _flashMesh = Art.Prim(PrimitiveType.Sphere, null, Vector3.zero, Vector3.one * 0.05f, Art.Mat(new Color(1f, 0.6f, 0.2f), 0f, 2.5f), false, "Muzzle Flash");
+            _flashMesh = Art.Prim(PrimitiveType.Sphere, null, Vector3.zero, Vector3.one * 0.06f, Art.Mat(new Color(1f, 0.65f, 0.25f), 0f, 6f), false, "Muzzle Flash");
             _flashMesh.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             _flashMesh.SetActive(false);
+
+            // Weapon-mounted flashlight (F toggles). Soft shadows make zombies throw long shadows on walls.
+            _flashlight = new GameObject("Flashlight").AddComponent<Light>();
+            _flashlight.transform.SetParent(_cam.transform, false);
+            _flashlight.transform.localPosition = new Vector3(0.18f, -0.12f, 0.2f);
+            _flashlight.type = LightType.Spot;
+            _flashlight.spotAngle = 52f;
+            _flashlight.innerSpotAngle = 22f;
+            _flashlight.range = 32f;
+            _flashlight.intensity = 3.2f;
+            _flashlight.color = new Color(1f, 0.96f, 0.88f);
+            _flashlight.shadows = LightShadows.Soft;
+            _flashlight.shadowStrength = 0.9f;
 
             Equip(0);
         }
@@ -117,6 +163,9 @@ namespace ZombieShooter
                 if (w.Unlocked && !w.InfiniteReserve)
                     w.Reserve = Mathf.Min(w.MaxReserve, w.Reserve + Mathf.CeilToInt(w.MaxReserve * fraction));
         }
+
+        /// <summary>Switches to a weapon slot if it's unlocked (used by the smoke-test bot).</summary>
+        public void Select(int index) { if (index != CurrentIndex) Equip(index); }
 
         void Equip(int index)
         {
@@ -165,6 +214,12 @@ namespace ZombieShooter
                 }
             }
 
+            if (Input.GetKeyDown(KeyCode.F))
+            {
+                _flashlight.enabled = !_flashlight.enabled;
+                Play(Sfx.Pick("dryfire") ?? Sfx.Empty, 0.5f, 1.6f);
+            }
+
             var w = Current;
             if (Input.GetKeyDown(KeyCode.R)) StartReload();
 
@@ -175,10 +230,17 @@ namespace ZombieShooter
                 else
                 {
                     _nextFire = Time.time + 0.25f;
-                    _audio.PlayOneShot(Sfx.Empty, 0.6f);
+                    Play(Sfx.Pick("dryfire") ?? Sfx.Empty, 0.7f, 1f);
                     StartReload();
                 }
             }
+        }
+
+        void Play(AudioClip clip, float volume, float pitch)
+        {
+            if (clip == null) return;
+            _audio.pitch = pitch;
+            _audio.PlayOneShot(clip, volume);
         }
 
         void StartReload()
@@ -188,8 +250,13 @@ namespace ZombieShooter
             if (!w.InfiniteReserve && w.Reserve <= 0) return;
             Reloading = true;
             _reloadEnd = Time.time + w.ReloadTime;
-            _audio.PlayOneShot(Sfx.Reload, 0.7f);
+            var clip = Sfx.Pick(w.ReloadSound) ?? Sfx.Reload;
+            // Stretch the recording over the reload time a little (pitch) so mag-out / mag-in line up with the animation.
+            Play(clip, 0.85f, Mathf.Clamp(clip != null ? clip.length / (w.ReloadTime * 0.85f) : 1f, 0.8f, 1.2f));
+            if (w.Name == "SHOTGUN") Invoke(nameof(PumpSound), w.ReloadTime * 0.8f);
         }
+
+        void PumpSound() => Play(Sfx.Pick("reload_shotgun"), 0.85f, 0.95f);
 
         void FinishReload()
         {
@@ -206,18 +273,21 @@ namespace ZombieShooter
             _nextFire = Time.time + w.FireInterval;
             w.Mag--;
 
-            _audio.pitch = w.Pitch * Random.Range(0.95f, 1.05f);
-            _audio.PlayOneShot(w.Clip, 0.8f);
+            Play(Sfx.Pick(w.ShotSound) ?? w.Clip, 0.95f, w.Pitch * Random.Range(0.97f, 1.03f));
             _player.AddRecoil(w.Recoil);
             _player.Shake(w.Recoil * 0.004f);
             _kick = Mathf.Min(1f, _kick + w.Recoil * 0.12f);
 
-            _flashT = 0.05f;
+            _flashT = 0.045f;
             _flashLight.transform.position = w.Muzzle.position;
             _flashLight.enabled = true;
             _flashMesh.transform.position = w.Muzzle.position;
             _flashMesh.transform.rotation = Random.rotation;
+            _flashMesh.transform.localScale = Vector3.one * Random.Range(0.045f, 0.08f) * (w.Pellets > 1 ? 1.6f : 1f);
             _flashMesh.SetActive(true);
+
+            if (w.CasingDelay > 0f) Invoke(nameof(EjectCurrent), w.CasingDelay);
+            else EjectCasing(w);
 
             float spread = CurrentSpread;
             bool anyHit = false, anyHead = false;
@@ -227,9 +297,9 @@ namespace ZombieShooter
                 var r = Random.insideUnitCircle * spread;
                 var dir = _cam.transform.rotation * (Quaternion.Euler(r.y, r.x, 0) * Vector3.forward);
                 var origin = _cam.transform.position;
-                Vector3 end = origin + dir * 120f;
+                Vector3 end = origin + dir * 150f;
 
-                if (Physics.Raycast(origin, dir, out var hit, 120f, ~0, QueryTriggerInteraction.Ignore))
+                if (Physics.Raycast(origin, dir, out var hit, 150f, ~0, QueryTriggerInteraction.Ignore))
                 {
                     end = hit.point;
                     var z = hit.collider.GetComponentInParent<Zombie>();
@@ -242,12 +312,7 @@ namespace ZombieShooter
                         anyHit = true;
                         anyHead |= head;
                     }
-                    else
-                    {
-                        // Spark + dust on the environment.
-                        Debris.Burst(hit.point, hit.normal, Art.Mat(new Color(1f, 0.85f, 0.5f), 0f, 3f), 3, 4f, 0.04f);
-                        Debris.Burst(hit.point, hit.normal, Art.Mat(new Color(0.4f, 0.38f, 0.35f)), 2, 2f, 0.06f);
-                    }
+                    else if (z == null) SurfaceImpact(hit, p == 0 || Random.value < 0.35f);
                 }
                 if (p < 4) Tracer(w.Muzzle.position, end);   // a few tracers are plenty for the shotgun
             }
@@ -257,6 +322,51 @@ namespace ZombieShooter
             if (w.Mag == 0) StartReload();
         }
 
+        /// <summary>Spark/dust, ricochet sound by surface type, and a bullet hole.</summary>
+        void SurfaceImpact(RaycastHit hit, bool withSound)
+        {
+            string n = hit.collider.name.ToLowerInvariant();
+            bool metal = n.Contains("car") || n.Contains("container") || n.Contains("dumpster") || n.Contains("barrel") || n.Contains("light") || n.Contains("barrier");
+            bool wood = n.Contains("crate");
+            if (metal)
+                Debris.Burst(hit.point, hit.normal, Art.Mat(new Color(1f, 0.8f, 0.45f), 0f, 5f), 5, 6f, 0.025f);
+            Debris.Burst(hit.point, hit.normal, Art.Mat(new Color(0.32f, 0.31f, 0.3f)), metal ? 1 : 4, 2.2f, 0.04f);
+            if (withSound) Sfx.At(metal ? "impact_metal" : wood ? "impact_wood" : "impact_stone", hit.point, 0.55f, 0.12f, 1f);
+            Decals.BulletHole(hit.point, hit.normal, hit.collider.transform);
+        }
+
+        void EjectCurrent() => EjectCasing(Current);
+
+        /// <summary>Spent case flies out of the ejection port to the right, bounces and tinkles on the ground.</summary>
+        void EjectCasing(WeaponDef w)
+        {
+            if (w.Ejector == null || !w.View.activeInHierarchy) return;
+            GameObject c = _casings.Count >= MaxCasings ? _casings.Dequeue() : null;
+            if (c == null)
+            {
+                c = Art.Prim(PrimitiveType.Cylinder, null, Vector3.zero, w.CasingSize, Art.Mat(w.CasingColor, 0.8f), true, "Casing");
+                c.layer = 2;   // Ignore Raycast: shots pass through casings
+                c.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                var rb = c.AddComponent<Rigidbody>();
+                rb.mass = 0.01f;
+                rb.collisionDetectionMode = CollisionDetectionMode.ContinuousSpeculative;
+                c.AddComponent<Casing>();
+                var cc = GetComponent<CharacterController>();
+                if (cc != null) Physics.IgnoreCollision(c.GetComponent<Collider>(), cc);
+            }
+            c.transform.localScale = w.CasingSize;
+            c.GetComponent<Renderer>().sharedMaterial = Art.Mat(w.CasingColor, 0.8f);
+            c.transform.SetParent(GameManager.I != null ? GameManager.I.WorldRoot : null, true);
+            c.transform.SetPositionAndRotation(w.Ejector.position, _cam.transform.rotation * Quaternion.Euler(0, 0, 90));
+            var body = c.GetComponent<Rigidbody>();
+            body.linearVelocity = _cam.transform.right * Random.Range(1.6f, 2.4f) + _cam.transform.up * Random.Range(1.2f, 2f) - _cam.transform.forward * 0.3f
+                                  + GetComponent<CharacterController>().velocity;
+            body.angularVelocity = Random.insideUnitSphere * 25f;
+            c.GetComponent<Casing>().Arm();
+            c.SetActive(true);
+            _casings.Enqueue(c);
+        }
+
         void Tracer(Vector3 from, Vector3 to)
         {
             var go = new GameObject("Tracer");
@@ -264,82 +374,96 @@ namespace ZombieShooter
             lr.sharedMaterial = Art.Unlit;
             lr.positionCount = 2;
             // Start a little along the path so the tracer reads as a streak, not a laser.
-            lr.SetPosition(0, Vector3.Lerp(from, to, 0.08f));
+            lr.SetPosition(0, Vector3.Lerp(from, to, 0.1f));
             lr.SetPosition(1, to);
-            lr.startWidth = 0.025f;
-            lr.endWidth = 0.008f;
-            lr.startColor = new Color(1f, 0.9f, 0.6f, 0.9f);
-            lr.endColor = new Color(1f, 0.7f, 0.3f, 0.1f);
+            lr.startWidth = 0.02f;
+            lr.endWidth = 0.006f;
+            lr.startColor = new Color(1f, 0.85f, 0.55f, 0.75f);
+            lr.endColor = new Color(1f, 0.7f, 0.3f, 0.05f);
             lr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-            go.AddComponent<AutoDestroy>().Delay = 0.045f;
+            go.AddComponent<AutoDestroy>().Delay = 0.035f;
         }
 
-        /// <summary>Procedural view-model motion: mouse sway, walk bob, recoil kick, reload dip, switch raise.</summary>
+        /// <summary>Procedural view-model motion: mouse sway, walk bob, recoil kick, reload dip, switch raise, sprint lower.</summary>
         void AnimateView(float dt, bool active)
         {
             if (active)
             {
-                _swayX = Mathf.Lerp(_swayX, -Input.GetAxisRaw("Mouse X") * 0.012f, dt * 8f);
-                _swayY = Mathf.Lerp(_swayY, -Input.GetAxisRaw("Mouse Y") * 0.012f, dt * 8f);
+                _swayX = Mathf.Lerp(_swayX, -Input.GetAxisRaw("Mouse X") * 0.01f, dt * 8f);
+                _swayY = Mathf.Lerp(_swayY, -Input.GetAxisRaw("Mouse Y") * 0.01f, dt * 8f);
             }
+            var w = Current;
             float t = Time.time;
             float bob = _player.Moving ? 1f : 0.15f;
             float speedMul = _player.Sprinting ? 1.6f : 1f;
-            var pos = ViewBase
-                      + new Vector3(_swayX + Mathf.Cos(t * 7f * speedMul) * 0.008f * bob, _swayY + Mathf.Sin(t * 14f * speedMul) * 0.006f * bob, 0)
-                      + new Vector3(0, 0, -_kick * 0.08f)
+            var pos = w.Hold
+                      + new Vector3(_swayX + Mathf.Cos(t * 7f * speedMul) * 0.007f * bob, _swayY + Mathf.Sin(t * 14f * speedMul) * 0.005f * bob, 0)
+                      + new Vector3(0, 0, -_kick * 0.07f)
                       + new Vector3(0, -(1f - _switchT) * 0.35f, 0);
 
             float reloadDip = Reloading ? Mathf.Sin(ReloadProgress * Mathf.PI) : 0f;
-            pos += new Vector3(0, -reloadDip * 0.12f, 0);
-            var rot = Quaternion.Euler(-_kick * 12f + reloadDip * 35f, 0, reloadDip * -25f + (_player.Sprinting ? 18f : 0f));
+            pos += new Vector3(-reloadDip * 0.03f, -reloadDip * 0.1f, 0);
+            var rot = Quaternion.Euler(-_kick * 10f + reloadDip * 30f, 0, reloadDip * -30f + (_player.Sprinting ? 22f : 0f));
 
             _viewRoot.localPosition = Vector3.Lerp(_viewRoot.localPosition, pos, dt * 18f);
             _viewRoot.localRotation = Quaternion.Slerp(_viewRoot.localRotation, rot, dt * 18f);
         }
 
-        /// <summary>Builds a blocky gun model under the view root; each gun gets its own silhouette.</summary>
+        /// <summary>
+        /// Loads the gun's glTF model, scales it to its real length, turns its barrel to point down +Z
+        /// and finds the muzzle (front of the bounds) and ejection port (top-right, a bit behind the middle).
+        /// </summary>
         void BuildView(WeaponDef w)
         {
             var root = Art.Pivot(_viewRoot, Vector3.zero, w.Name);
-            var metal = Art.Mat(new Color(0.12f, 0.12f, 0.13f), 0.6f);
-            var steel = Art.Mat(new Color(0.3f, 0.31f, 0.33f), 0.7f);
-            var wood = Art.Mat(new Color(0.35f, 0.2f, 0.1f), 0.3f);
-            var sight = Art.Mat(new Color(0.2f, 1f, 0.3f), 0f, 2f);
-            float muzzleZ;
-
-            switch (w.Name)
+            var prefab = Models.Prefab(w.Model);
+            if (prefab != null)
             {
-                case "PISTOL":
-                    Art.Box(root, new Vector3(0, 0.02f, 0.05f), new Vector3(0.05f, 0.055f, 0.22f), steel);
-                    Art.Box(root, new Vector3(0, -0.06f, -0.02f), new Vector3(0.045f, 0.12f, 0.06f), metal).transform.localRotation = Quaternion.Euler(15, 0, 0);
-                    Art.Box(root, new Vector3(0, 0.055f, 0.14f), new Vector3(0.01f, 0.012f, 0.01f), sight);
-                    muzzleZ = 0.17f;
-                    break;
-                case "SHOTGUN":
-                    Art.Box(root, new Vector3(0, 0.02f, 0.1f), new Vector3(0.06f, 0.06f, 0.55f), metal);
-                    Art.Box(root, new Vector3(0, -0.025f, 0.2f), new Vector3(0.07f, 0.05f, 0.18f), wood);   // pump
-                    Art.Box(root, new Vector3(0, -0.03f, -0.22f), new Vector3(0.06f, 0.09f, 0.25f), wood);  // stock
-                    Art.Box(root, new Vector3(0, 0.055f, 0.36f), new Vector3(0.012f, 0.012f, 0.012f), sight);
-                    muzzleZ = 0.39f;
-                    break;
-                default: // RIFLE
-                    Art.Box(root, new Vector3(0, 0.01f, 0.05f), new Vector3(0.06f, 0.08f, 0.38f), metal);
-                    Art.Box(root, new Vector3(0, 0.02f, 0.32f), new Vector3(0.025f, 0.025f, 0.2f), steel);  // barrel
-                    Art.Box(root, new Vector3(0, -0.09f, 0.1f), new Vector3(0.04f, 0.12f, 0.06f), steel).transform.localRotation = Quaternion.Euler(-12, 0, 0); // mag
-                    Art.Box(root, new Vector3(0, -0.02f, -0.2f), new Vector3(0.05f, 0.08f, 0.16f), metal);   // stock
-                    Art.Box(root, new Vector3(0, 0.07f, 0.02f), new Vector3(0.03f, 0.03f, 0.1f), metal);     // scope rail
-                    Art.Box(root, new Vector3(0, 0.07f, 0.075f), new Vector3(0.012f, 0.012f, 0.004f), sight);
-                    muzzleZ = 0.43f;
-                    break;
+                var model = Instantiate(prefab, root);
+                model.name = "Model";
+                // Barrel along +Z: rotate the model's long X axis onto Z.
+                model.transform.localRotation = Quaternion.Euler(0, w.MuzzleAtMinX ? 90f : -90f, 0);
+                var b = LocalBounds(root, model.transform);
+                float len = Mathf.Max(0.001f, b.size.z);
+                model.transform.localScale *= w.Length / len;
+                b = LocalBounds(root, model.transform);
+                // Centre the gun on the root so Hold places it predictably.
+                model.transform.localPosition -= b.center;
+                b = LocalBounds(root, model.transform);
+                w.Muzzle = Art.Pivot(root, new Vector3(0, b.center.y + b.extents.y * 0.35f, b.max.z), "Muzzle");
+                w.Ejector = Art.Pivot(root, new Vector3(b.extents.x * 0.6f, b.max.y - b.extents.y * 0.3f, b.center.z + b.extents.z * 0.15f), "Ejector");
             }
-            // View models never cast shadows (they'd look like floating bricks on the floor).
+            else
+            {
+                // Fallback silhouette if the model asset is missing.
+                Art.Box(root, Vector3.zero, new Vector3(0.05f, 0.07f, w.Length), Art.Mat(new Color(0.12f, 0.12f, 0.13f), 0.6f));
+                w.Muzzle = Art.Pivot(root, new Vector3(0, 0.02f, w.Length / 2f), "Muzzle");
+                w.Ejector = Art.Pivot(root, new Vector3(0.03f, 0.03f, 0f), "Ejector");
+            }
+            // View models never cast shadows (they'd float on the floor) and never collide.
             foreach (var r in root.GetComponentsInChildren<Renderer>())
+            {
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                if (r is SkinnedMeshRenderer smr) smr.updateWhenOffscreen = true;
+            }
+            foreach (var c in root.GetComponentsInChildren<Collider>()) Destroy(c);
 
-            w.Muzzle = Art.Pivot(root, new Vector3(0, 0.02f, muzzleZ), "Muzzle");
             w.View = root.gameObject;
             w.View.SetActive(false);
+        }
+
+        /// <summary>Bounds of all renderers under <paramref name="model"/>, expressed in <paramref name="space"/>'s local coordinates.</summary>
+        static Bounds LocalBounds(Transform space, Transform model)
+        {
+            var world = Models.RendererBounds(model);
+            var b = new Bounds(space.InverseTransformPoint(world.center), Vector3.zero);
+            var e = world.extents;
+            for (int i = 0; i < 8; i++)
+            {
+                var corner = world.center + new Vector3((i & 1) == 0 ? -e.x : e.x, (i & 2) == 0 ? -e.y : e.y, (i & 4) == 0 ? -e.z : e.z);
+                b.Encapsulate(space.InverseTransformPoint(corner));
+            }
+            return b;
         }
 
         void OnDestroy()
@@ -347,6 +471,28 @@ namespace ZombieShooter
             // The flash objects are not parented to the player, clean them up with it.
             if (_flashLight != null) Destroy(_flashLight.gameObject);
             if (_flashMesh != null) Destroy(_flashMesh);
+            foreach (var c in _casings) if (c != null) Destroy(c);
+        }
+    }
+
+    /// <summary>Spent casing: tinkles on its first couple of bounces, then disappears after a while.</summary>
+    public class Casing : MonoBehaviour
+    {
+        int _bounces;
+        float _life;
+
+        public void Arm() { _bounces = 0; _life = 8f; }
+
+        void Update()
+        {
+            _life -= Time.deltaTime;
+            if (_life <= 0f) gameObject.SetActive(false);
+        }
+
+        void OnCollisionEnter(Collision c)
+        {
+            if (_bounces++ > 2 || c.relativeVelocity.sqrMagnitude < 0.3f) return;
+            Sfx.At(Sfx.Casings[Random.Range(0, Sfx.Casings.Length)], transform.position, 0.35f / _bounces, 0.1f, 0.6f);
         }
     }
 }

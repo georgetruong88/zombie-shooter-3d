@@ -24,7 +24,8 @@ namespace ZombieShooter
 
         CharacterController _cc;
         AudioSource _voice;
-        float _yaw, _pitch, _vy, _recoil, _shake, _bobT, _deathTilt;
+        float _yaw, _pitch, _vy, _recoil, _shake, _bobT, _deathTilt, _nextHurtVoice, _breathT, _stepPhase;
+        AudioSource _feet;
         Vector3 _planarVel;
 
         void Awake()
@@ -46,10 +47,16 @@ namespace ZombieShooter
             Cam.farClipPlane = 160f;
             Cam.clearFlags = CameraClearFlags.SolidColor;
             Cam.backgroundColor = Arena.FogColor;
+            Cam.allowHDR = true;   // needed for bloom / ACES tonemapping
+            // Deferred shading: lots of point lights (lamps, fires, strobes, flashlight, muzzle) stay cheap.
+            Cam.renderingPath = GameManager.LowGraphics ? RenderingPath.Forward : RenderingPath.DeferredShading;
             camGo.AddComponent<AudioListener>();
 
             _voice = gameObject.AddComponent<AudioSource>();
             _voice.spatialBlend = 0f;
+            _feet = gameObject.AddComponent<AudioSource>();
+            _feet.spatialBlend = 0f;
+            _feet.reverbZoneMix = 0.6f;
             _yaw = transform.eulerAngles.y;
         }
 
@@ -76,10 +83,22 @@ namespace ZombieShooter
             Health = Mathf.Max(God ? 1f : 0f, Health - amount);
             Shake(0.12f);
             _voice.pitch = Random.Range(0.9f, 1.1f);
-            _voice.PlayOneShot(Sfx.Hurt, 0.9f);
+            // Recorded pain cry (not on every hit, so it doesn't turn into noise), plus a meaty body hit.
+            if (Time.time > _nextHurtVoice)
+            {
+                _nextHurtVoice = Time.time + 0.8f;
+                _voice.PlayOneShot(Sfx.Pick("player_hurt") ?? Sfx.Hurt, 0.8f);
+            }
+            var thud = Sfx.Pick("impact_flesh");
+            if (thud != null) _voice.PlayOneShot(thud, 0.6f);
             var gm = GameManager.I;
             gm.Hud.DamageFlash(amount / 40f);
-            if (Dead) gm.GameOver();
+            if (Dead)
+            {
+                var scream = Sfx.Pick("player_death");
+                if (scream != null) _voice.PlayOneShot(scream, 1f);
+                gm.GameOver();
+            }
         }
 
         public bool Heal(float amount)
@@ -142,7 +161,40 @@ namespace ZombieShooter
             _cc.Move((_planarVel + Vector3.up * _vy) * dt);
 
             Moving = _cc.isGrounded && _planarVel.magnitude > 0.5f;
+            UpdateBodySounds(dt);
             ApplyView(dt);
+        }
+
+        /// <summary>
+        /// Footsteps on concrete, synced to the head-bob cycle (one step per half bob period), and panicked
+        /// breathing that speeds up as health drops below 35. Also drives the red pain vignette.
+        /// </summary>
+        void UpdateBodySounds(float dt)
+        {
+            if (Moving)
+            {
+                float phase = Mathf.Floor(_bobT / Mathf.PI);
+                if (phase != _stepPhase)
+                {
+                    _stepPhase = phase;
+                    var step = Sfx.Pick("step_concrete");
+                    if (step != null)
+                    {
+                        _feet.pitch = Random.Range(0.92f, 1.08f);
+                        _feet.PlayOneShot(step, Sprinting ? 0.55f : 0.35f);
+                    }
+                }
+            }
+
+            float low = Mathf.Clamp01(1f - Health / 35f);
+            _breathT -= dt;
+            if (low > 0f && _breathT <= 0f && !Dead)
+            {
+                var b = Sfx.Pick("breath_scared");
+                if (b != null) _voice.PlayOneShot(b, 0.35f + 0.4f * low);
+                _breathT = Mathf.Lerp(2.6f, 1.2f, low);
+            }
+            PostFX.SetPain(Mathf.Max(low * 0.7f, GameManager.I.Hud.DamageAmount));
         }
 
         /// <summary>Applies yaw/pitch/recoil to the body and head, and bob/shake to the camera.</summary>
