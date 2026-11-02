@@ -256,6 +256,7 @@ namespace ZombieShooter
             float pulse = 0.75f + 0.25f * Mathf.Sin(Time.unscaledTime * 3f);
             Text(new Rect(0, H * 0.2f, W, S(140)), "DEAD ZONE", 130, new Color(0.85f, 0.12f, 0.1f));
             Text(new Rect(0, H * 0.2f + S(130), W, S(40)), "SURVIVE THE NIGHT", 28, new Color(1, 1, 1, 0.75f));
+            Text(new Rect(0, H * 0.2f + S(170), W, S(34)), "developed by Trương Nhật Trung", 22, new Color(1f, 0.82f, 0.55f, 0.9f), TextAnchor.MiddleCenter, false);
 
             string controls =
                 "WASD  move        SHIFT  sprint        SPACE  jump\n" +
@@ -271,7 +272,7 @@ namespace ZombieShooter
             Text(new Rect(0, H * 0.72f, W, S(50)), "CLICK TO START", 38, new Color(1f, 0.85f, 0.4f, pulse));
             Text(new Rect(0, H * 0.72f + S(46), W, S(30)), "B  —  BESTIARY (see every zombie, including the boss)", 20, new Color(1, 1, 1, 0.75f));
             if (gm.HighScore > 0)
-                Text(new Rect(0, H * 0.72f + S(60), W, S(30)), "BEST SCORE  " + gm.HighScore.ToString("N0"), 20, new Color(1, 1, 1, 0.6f));
+                Text(new Rect(0, H * 0.72f + S(80), W, S(30)), "BEST SCORE  " + gm.HighScore.ToString("N0"), 20, new Color(1, 1, 1, 0.6f));
         }
 
         /// <summary>Names and descriptions floating over each zombie in the bestiary lineup.</summary>

@@ -21,7 +21,8 @@ namespace ZombieShooter
         bool _god;
         bool _showcase;
         bool _bestiary;
-        bool _animCheck; // -animcheck: measure walk-cycle float/hop/roll for every body type  // -bestiary: open the bestiary lineup, no game  // -gunshowcase: hold each gun up for screenshots   // -passive: never fire, so zombies reach and attack the player
+        bool _animCheck;
+        bool _titleOnly; // -title: stay on the title screen (screenshots) // -animcheck: measure walk-cycle float/hop/roll for every body type  // -bestiary: open the bestiary lineup, no game  // -gunshowcase: hold each gun up for screenshots   // -passive: never fire, so zombies reach and attack the player
         float _t, _nextLog, _duration = 90f, _fpsAccum;
         int _frames;
 
@@ -41,6 +42,7 @@ namespace ZombieShooter
             s._showcase = System.Array.IndexOf(args, "-gunshowcase") >= 0;
             s._bestiary = System.Array.IndexOf(args, "-bestiary") >= 0;
             s._animCheck = System.Array.IndexOf(args, "-animcheck") >= 0;
+            s._titleOnly = System.Array.IndexOf(args, "-title") >= 0;
             s._god = System.Array.IndexOf(args, "-god") >= 0;
             gm.Player.God = s._god;
             if (System.Array.IndexOf(args, "-lowgfx") >= 0)
@@ -55,6 +57,7 @@ namespace ZombieShooter
 
         void Start()
         {
+            if (_titleOnly) return;
             if (_animCheck) StartCoroutine(AnimCheck());
             else if (_bestiary) _gm.EnterBestiary();
             else _gm.StartGame();
@@ -153,7 +156,7 @@ namespace ZombieShooter
             _frames++;
             _fpsAccum += dt;
             if (_god) _gm.Player.God = true;   // the player is rebuilt on every map change
-            if (!_bestiary && !_animCheck) Bot();
+            if (!_bestiary && !_animCheck && !_titleOnly) Bot();
 
             if (_t >= _nextLog)
             {
