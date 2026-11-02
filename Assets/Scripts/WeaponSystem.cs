@@ -30,6 +30,13 @@ namespace ZombieShooter
         public Color CasingColor;
         public Vector3 CasingSize;
         public float CasingDelay;      // pump/bolt actions eject later than semi-autos
+        public string Rig;             // first-person arms rig (arms + gun, animated) under Resources/Models
+        public string RigGun;          // name of the rig's gun renderer
+        public bool ReplaceRigGun;     // hide the rig's own gun and mount Model on its gun bone instead
+
+        // live animation state (rigs only)
+        public ModelAnimator Anim;
+        public AnimationClip IdleClip, ShootClip, ReloadClip;
 
         // live state
         public int Mag, Reserve;
@@ -83,7 +90,8 @@ namespace ZombieShooter
             {
                 Name = "PISTOL", Damage = 34, FireInterval = 0.16f, MagSize = 15, MaxReserve = -1, Spread = 0.5f, BloomPerShot = 0.8f,
                 ReloadTime = 1.4f, Recoil = 2.2f, Pitch = 1f, Clip = Sfx.Pistol, UnlockWave = 1,
-                Model = "Weapons/glock", Length = 0.19f, MuzzleAtMinX = true, Hold = new Vector3(0.14f, -0.13f, 0.32f),
+                Model = "Weapons/glock", Length = 0.19f, MuzzleAtMinX = true, Hold = new Vector3(0.11f, -0.12f, 0.36f),
+                Rig = "Weapons/rig_pistol", RigGun = "Glock19",
                 ShotSound = "gun_pistol", ReloadSound = "reload_pistol",
                 CasingColor = new Color(0.78f, 0.6f, 0.25f), CasingSize = new Vector3(0.01f, 0.0095f, 0.01f)
             });
@@ -91,7 +99,8 @@ namespace ZombieShooter
             {
                 Name = "SHOTGUN", Damage = 17, Pellets = 9, FireInterval = 0.85f, MagSize = 6, MaxReserve = 36, Spread = 5.5f, BloomPerShot = 0f,
                 ReloadTime = 2.1f, Recoil = 7f, Pitch = 1f, Clip = Sfx.Shotgun, UnlockWave = 3,
-                Model = "Weapons/mossberg", Length = 0.95f, Hold = new Vector3(0.19f, -0.2f, 0.47f),
+                Model = "Weapons/mossberg", Length = 0.95f, Hold = new Vector3(0.12f, -0.15f, 0.42f),
+                Rig = "Weapons/rig_akm", RigGun = "AKM_model", ReplaceRigGun = true,
                 ShotSound = "gun_shotgun", ReloadSound = "reload_shotgun",
                 CasingColor = new Color(0.6f, 0.08f, 0.06f), CasingSize = new Vector3(0.02f, 0.034f, 0.02f), CasingDelay = 0.35f
             });
@@ -99,7 +108,8 @@ namespace ZombieShooter
             {
                 Name = "RIFLE", Damage = 26, FireInterval = 0.1f, Auto = true, MagSize = 30, MaxReserve = 180, Spread = 0.7f, BloomPerShot = 0.32f,
                 ReloadTime = 2.0f, Recoil = 1.2f, Pitch = 1f, Clip = Sfx.Rifle, UnlockWave = 5,
-                Model = "Weapons/akm", Length = 0.82f, Hold = new Vector3(0.19f, -0.19f, 0.44f),
+                Model = "Weapons/akm", Length = 0.82f, Hold = new Vector3(0.12f, -0.15f, 0.42f),
+                Rig = "Weapons/rig_akm", RigGun = "AKM_model",
                 ShotSound = "gun_rifle", ReloadSound = "reload_rifle",
                 CasingColor = new Color(0.72f, 0.55f, 0.22f), CasingSize = new Vector3(0.011f, 0.019f, 0.011f)
             });
@@ -174,6 +184,15 @@ namespace ZombieShooter
             Reloading = false;
             _switchT = 0f;   // view model swings up from below
             for (int i = 0; i < Weapons.Count; i++) Weapons[i].View.SetActive(i == index);
+            PlayRig(Weapons[index], Weapons[index].IdleClip, 0f, true);
+        }
+
+        /// <summary>Plays a clip on a weapon's arm rig (no-op for weapons without a rig).</summary>
+        static void PlayRig(WeaponDef w, AnimationClip clip, float fade, bool loop, float speed = 1f)
+        {
+            if (w.Anim == null || clip == null) return;
+            w.Anim.Speed = speed;
+            w.Anim.Play(clip, fade, loop);
         }
 
         void Update()
@@ -194,6 +213,12 @@ namespace ZombieShooter
             if (active) HandleInput();
 
             if (Reloading && Time.time >= _reloadEnd) FinishReload();
+            var cur = Current;
+            if (cur.Anim != null)
+            {
+                cur.Anim.Update(dt);
+                if (!Reloading && cur.Anim.Current == cur.ShootClip && cur.Anim.Progress >= 0.98f) PlayRig(cur, cur.IdleClip, 0.15f, true);
+            }
             AnimateView(dt, active);
         }
 
@@ -253,6 +278,7 @@ namespace ZombieShooter
             var clip = Sfx.Pick(w.ReloadSound) ?? Sfx.Reload;
             // Stretch the recording over the reload time a little (pitch) so mag-out / mag-in line up with the animation.
             Play(clip, 0.85f, Mathf.Clamp(clip != null ? clip.length / (w.ReloadTime * 0.85f) : 1f, 0.8f, 1.2f));
+            if (w.ReloadClip != null) PlayRig(w, w.ReloadClip, 0.1f, false, w.ReloadClip.length / w.ReloadTime);
             if (w.Name == "SHOTGUN") Invoke(nameof(PumpSound), w.ReloadTime * 0.8f);
         }
 
@@ -266,6 +292,7 @@ namespace ZombieShooter
             int take = w.InfiniteReserve ? need : Mathf.Min(need, w.Reserve);
             w.Mag += take;
             if (!w.InfiniteReserve) w.Reserve -= take;
+            PlayRig(w, w.IdleClip, 0.2f, true);
         }
 
         void Fire(WeaponDef w)
@@ -274,6 +301,7 @@ namespace ZombieShooter
             w.Mag--;
 
             Play(Sfx.Pick(w.ShotSound) ?? w.Clip, 0.95f, w.Pitch * Random.Range(0.97f, 1.03f));
+            if (w.ShootClip != null) PlayRig(w, w.ShootClip, 0.02f, false, w.ShootClip.length > w.FireInterval ? w.ShootClip.length / w.FireInterval : 1f);
             _player.AddRecoil(w.Recoil);
             _player.Shake(w.Recoil * 0.004f);
             _kick = Mathf.Min(1f, _kick + w.Recoil * 0.12f);
@@ -417,7 +445,8 @@ namespace ZombieShooter
         {
             var root = Art.Pivot(_viewRoot, Vector3.zero, w.Name);
             var prefab = Models.Prefab(w.Model);
-            if (prefab != null)
+            if (w.Rig != null && Models.Prefab(w.Rig) != null) BuildRigView(w, root);
+            else if (prefab != null)
             {
                 var model = Instantiate(prefab, root);
                 model.name = "Model";
@@ -452,6 +481,56 @@ namespace ZombieShooter
             w.View.SetActive(false);
         }
 
+        /// <summary>
+        /// First-person arms: the rig (arms + gun, Blender units, barrel along -X) is rotated so the barrel
+        /// points down +Z, scaled so its gun is the real length, and centred on the gun. Muzzle and ejector
+        /// pivots ride on the gun bone so they follow the shoot/reload animations. For the shotgun the rig's
+        /// AKM is hidden and the Mossberg is mounted on the same bone.
+        /// </summary>
+        void BuildRigView(WeaponDef w, Transform root)
+        {
+            var rig = Instantiate(Models.Prefab(w.Rig), root);
+            rig.name = "Rig";
+            rig.transform.localRotation = Quaternion.Euler(0, 90f, 0);
+            var clips = Models.Clips(w.Rig);
+            clips.TryGetValue("Idle", out w.IdleClip);
+            clips.TryGetValue("Shoot", out w.ShootClip);
+            clips.TryGetValue("Reload", out w.ReloadClip);
+            w.Anim = new ModelAnimator(rig.GetComponentInChildren<Animator>(), "Arms " + w.Name);
+            w.Anim.Play(w.IdleClip, 0f);
+            w.Anim.Evaluate();
+
+            Renderer gun = null;
+            foreach (var r in rig.GetComponentsInChildren<Renderer>()) if (r.name == w.RigGun) gun = r;
+            if (gun == null) { Debug.LogWarning("[Weapons] rig gun not found: " + w.RigGun); return; }
+
+            var b = LocalBounds(root, gun.transform);
+            rig.transform.localScale *= w.Length / Mathf.Max(0.001f, b.size.z);
+            b = LocalBounds(root, gun.transform);
+            rig.transform.localPosition -= b.center;
+            b = LocalBounds(root, gun.transform);
+
+            var gunBone = Models.FindExact(rig.transform, "Root");
+            if (w.ReplaceRigGun)
+            {
+                gun.enabled = false;
+                var model = Instantiate(Models.Prefab(w.Model), root);
+                model.name = "Model";
+                model.transform.localRotation = Quaternion.Euler(0, w.MuzzleAtMinX ? 90f : -90f, 0);
+                var mb = LocalBounds(root, model.transform);
+                model.transform.localScale *= w.Length / Mathf.Max(0.001f, mb.size.z);
+                mb = LocalBounds(root, model.transform);
+                // Sit the replacement where the rig's gun was (hands stay on it), a bit lower: shotguns are deeper than an AKM.
+                model.transform.localPosition += b.center - mb.center + new Vector3(0, -b.extents.y * 0.1f, 0);
+                if (gunBone != null) model.transform.SetParent(gunBone, true);
+                b = LocalBounds(root, model.transform);
+            }
+
+            w.Muzzle = Art.Pivot(root, new Vector3(b.center.x, b.center.y + b.extents.y * 0.35f, b.max.z), "Muzzle");
+            w.Ejector = Art.Pivot(root, new Vector3(b.center.x + b.extents.x * 0.6f, b.max.y - b.extents.y * 0.3f, b.center.z + b.extents.z * 0.15f), "Ejector");
+            if (gunBone != null) { w.Muzzle.SetParent(gunBone, true); w.Ejector.SetParent(gunBone, true); }
+        }
+
         /// <summary>Bounds of all renderers under <paramref name="model"/>, expressed in <paramref name="space"/>'s local coordinates.</summary>
         static Bounds LocalBounds(Transform space, Transform model)
         {
@@ -472,6 +551,7 @@ namespace ZombieShooter
             if (_flashLight != null) Destroy(_flashLight.gameObject);
             if (_flashMesh != null) Destroy(_flashMesh);
             foreach (var c in _casings) if (c != null) Destroy(c);
+            foreach (var w in Weapons) w.Anim?.Destroy();
         }
     }
 

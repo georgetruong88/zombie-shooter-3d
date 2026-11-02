@@ -9,7 +9,7 @@ namespace ZombieShooter
     /// </summary>
     public class GameManager : MonoBehaviour
     {
-        public enum GameState { Title, Playing, Intermission, Paused, GameOver }
+        public enum GameState { Title, Bestiary, Playing, Intermission, Paused, GameOver }
 
         public static GameManager I { get; private set; }
 
@@ -126,12 +126,57 @@ namespace ZombieShooter
 
         // ------------------------------------------------------------------ state changes
 
+        /// <summary>The Butcher while he's alive (drives the HUD boss bar).</summary>
+        public Zombie CurrentBoss { get; private set; }
+        /// <summary>Display zombies standing in the bestiary lineup (title screen, press B).</summary>
+        public readonly List<Zombie> Showcase = new List<Zombie>();
+
         public void StartGame()
         {
             Wave = 0; Score = 0; Kills = 0; Headshots = 0;
             LockCursor();
-            BeginWave(1);
+            // -startwave N (testing / jumping straight to the boss at 5).
+            var args = System.Environment.GetCommandLineArgs();
+            int i = System.Array.IndexOf(args, "-startwave");
+            int start = i >= 0 && i + 1 < args.Length && int.TryParse(args[i + 1], out var n) ? Mathf.Max(1, n) : 1;
+            BeginWave(start);
         }
+
+        /// <summary>
+        /// Title-screen bestiary: every zombie type lined up in front of the camera, animating in place,
+        /// with names and descriptions drawn by the HUD. The Butcher stands at the back, centre.
+        /// </summary>
+        public void EnterBestiary()
+        {
+            State = GameState.Bestiary;
+            var p = Player.transform;
+            var fwd = Vector3.ProjectOnPlane(p.forward, Vector3.up).normalized;
+            if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
+            var right = Vector3.Cross(Vector3.up, fwd);
+            var front = new Vector3(p.position.x, 0f, p.position.z) + fwd * 7.5f;
+            var lineup = new[] { ZombieKind.Walker, ZombieKind.Runner, ZombieKind.Crawler, ZombieKind.Brute };
+            for (int k = 0; k < lineup.Length; k++)
+            {
+                var z = Zombie.Spawn(lineup[k], front + right * (k - 1.5f) * 2.7f + fwd * (k % 2) * 0.8f, 1, _world, display: true);
+                z.transform.rotation = Quaternion.LookRotation(-fwd);
+                z.PlayShowcase();
+                Showcase.Add(z);
+            }
+            var boss = Zombie.Spawn(ZombieKind.Boss, front + fwd * 5f, 1, _world, display: true);
+            boss.transform.rotation = Quaternion.LookRotation(-fwd);
+            boss.PlayShowcase();
+            Showcase.Add(boss);
+            _bestiaryLook = front + fwd * 2f + Vector3.up * 1.6f;
+        }
+
+        void ExitBestiary()
+        {
+            foreach (var z in Showcase) if (z != null) Destroy(z.gameObject);
+            Showcase.Clear();
+            State = GameState.Title;
+        }
+
+        Vector3 _bestiaryLook;
 
         void BeginWave(int n)
         {
@@ -151,7 +196,7 @@ namespace ZombieShooter
                 Hud.Banner("WAVE " + n, unlocked.Name + " UNLOCKED  —  press " + (Weapons.Weapons.IndexOf(unlocked) + 1));
                 _sting.PlayOneShot(Sfx.Unlock, 0.8f);
             }
-            else Hud.Banner("WAVE " + n, _bossPending ? "SOMETHING BIG IS COMING..." : ZombiesRemaining + " ZOMBIES");
+            else Hud.Banner("WAVE " + n, _bossPending ? "THE BUTCHER IS COMING..." : ZombiesRemaining + " ZOMBIES");
         }
 
         void WaveCleared()
@@ -188,6 +233,8 @@ namespace ZombieShooter
             _world.gameObject.SetActive(false);
             Destroy(_world.gameObject);
             Zombie.Alive.Clear();
+            Showcase.Clear();
+            CurrentBoss = null;
             Decals.Clear();
             BuildWorld();
             StartGame();
@@ -235,7 +282,13 @@ namespace ZombieShooter
             switch (State)
             {
                 case GameState.Title:
-                    if (Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.Space)) StartGame();
+                    if (Input.GetKeyDown(KeyCode.B)) EnterBestiary();
+                    else if (Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.Space)) StartGame();
+                    break;
+
+                case GameState.Bestiary:
+                    Player.AimAt(_bestiaryLook);
+                    if (Input.GetKeyDown(KeyCode.B) || Input.GetKeyDown(KeyCode.Escape) || Input.GetMouseButtonDown(0)) ExitBestiary();
                     break;
 
                 case GameState.Playing:
@@ -289,10 +342,14 @@ namespace ZombieShooter
             if (_bossPending) { kind = ZombieKind.Boss; _bossPending = false; }
             else
             {
-                float runner = Wave >= 2 ? Mathf.Min(0.4f, 0.1f * Wave) : 0f;
-                float brute = Wave >= 3 ? Mathf.Min(0.15f, 0.03f * Wave) : 0f;
+                float runner = Wave >= 2 ? Mathf.Min(0.35f, 0.08f * Wave) : 0f;
+                float crawler = Wave >= 3 ? Mathf.Min(0.2f, 0.05f * Wave) : 0f;
+                float brute = Wave >= 4 ? Mathf.Min(0.15f, 0.03f * Wave) : 0f;
                 float r = Random.value;
-                kind = r < brute ? ZombieKind.Brute : r < brute + runner ? ZombieKind.Runner : ZombieKind.Walker;
+                kind = r < brute ? ZombieKind.Brute
+                     : r < brute + runner ? ZombieKind.Runner
+                     : r < brute + runner + crawler ? ZombieKind.Crawler
+                     : ZombieKind.Walker;
             }
 
             // Pick a spawn point that isn't right next to the player.
@@ -303,6 +360,24 @@ namespace ZombieShooter
                 var c = _spawns[Random.Range(0, _spawns.Count)];
                 if ((c - playerPos).sqrMagnitude > 15f * 15f) { pos = c; break; }
             }
+            if (kind == ZombieKind.Boss)
+            {
+                // Reveal: the Butcher rises at the spawn point most in front of the player, the lamps stutter.
+                var fwd = Player.transform.forward;
+                float best = -2f;
+                foreach (var c in _spawns)
+                {
+                    var d = c - playerPos; d.y = 0f;
+                    if (d.sqrMagnitude < 15f * 15f) continue;
+                    float dot = Vector3.Dot(d.normalized, fwd);
+                    if (dot > best) { best = dot; pos = c; }
+                }
+                CurrentBoss = Zombie.Spawn(kind, pos, Wave, _world);
+                Hud.Banner("THE BUTCHER", "HAS RISEN", 4f);
+                Arena.FlickerLamps(3f);
+                Player.Shake(0.2f);
+                return;
+            }
             var jitter = Random.insideUnitCircle * 1.5f;
             Zombie.Spawn(kind, pos + new Vector3(jitter.x, 0, jitter.y), Wave, _world);
         }
@@ -311,13 +386,18 @@ namespace ZombieShooter
         public void OnZombieKilled(Zombie z, bool headshot)
         {
             Kills++;
-            int pts = z.Kind == ZombieKind.Boss ? 1000 : z.Kind == ZombieKind.Brute ? 300 : z.Kind == ZombieKind.Runner ? 150 : 100;
+            int pts = z.Kind == ZombieKind.Boss ? 1000 : z.Kind == ZombieKind.Brute ? 300 : z.Kind == ZombieKind.Runner || z.Kind == ZombieKind.Crawler ? 150 : 100;
+            if (z == CurrentBoss)
+            {
+                CurrentBoss = null;
+                Hud.Banner("THE BUTCHER IS DEAD", "+1000", 3.5f);
+            }
             if (headshot) { pts += pts / 2; Headshots++; }
             Score += pts;
             Hud.Popup((headshot ? "HEADSHOT  +" : "+") + pts, headshot ? new Color(1f, 0.35f, 0.25f) : Color.white);
 
             // Big zombies always drop something; regular ones sometimes. Favour ammo when the current gun is low.
-            float chance = z.Kind == ZombieKind.Walker ? 0.14f : z.Kind == ZombieKind.Runner ? 0.18f : 1f;
+            float chance = z.Kind == ZombieKind.Walker ? 0.14f : z.Kind == ZombieKind.Runner || z.Kind == ZombieKind.Crawler ? 0.18f : 1f;
             if (Random.value < chance)
             {
                 var w = Weapons.Current;

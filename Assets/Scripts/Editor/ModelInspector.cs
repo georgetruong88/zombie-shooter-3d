@@ -32,6 +32,12 @@ namespace ZombieShooter.EditorTools
                 sb.AppendLine($"   bounds center={b.center} size={b.size}");
                 sb.AppendLine("   root comps: " + string.Join(", ", inst.GetComponents<Component>().Select(c => c.GetType().Name)));
                 sb.AppendLine("   children: " + string.Join(", ", inst.GetComponentsInChildren<Transform>().Take(14).Select(t => t.name + (t.localScale != Vector3.one ? $"(s{t.localScale.x:0.##})" : ""))));
+                if (path.Contains("rig_") || path.Contains("survivor"))
+                {
+                    foreach (var r in rends) sb.AppendLine($"   R '{r.name}' parent='{r.transform.parent?.name}' bounds c={r.bounds.center} s={r.bounds.size}");
+                    foreach (var t in inst.GetComponentsInChildren<Transform>().Where(t => t.GetComponent<Renderer>() == null).Take(40))
+                        sb.AppendLine($"   T {t.name} pos={inst.transform.InverseTransformPoint(t.position)}");
+                }
                 foreach (var r in rends.Take(6))
                     sb.AppendLine($"   renderer {r.GetType().Name} '{r.name}' mats=[{string.Join(", ", r.sharedMaterials.Select(m => m ? m.name + ":" + m.shader.name + (m.HasProperty("baseColorTexture") && m.GetTexture("baseColorTexture") ? "+TEX" : "") : "null"))}]");
                 foreach (var m in rends.SelectMany(r => r.sharedMaterials).Where(m => m != null).Distinct().Take(3))

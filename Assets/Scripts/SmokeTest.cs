@@ -16,7 +16,8 @@ namespace ZombieShooter
 
         GameManager _gm;
         bool _passive;
-        bool _showcase;  // -gunshowcase: hold each gun up for screenshots   // -passive: never fire, so zombies reach and attack the player
+        bool _showcase;
+        bool _bestiary;  // -bestiary: open the bestiary lineup, no game  // -gunshowcase: hold each gun up for screenshots   // -passive: never fire, so zombies reach and attack the player
         float _t, _nextLog, _duration = 90f, _fpsAccum;
         int _frames;
 
@@ -33,6 +34,7 @@ namespace ZombieShooter
             if (i >= 0 && i + 1 < args.Length && float.TryParse(args[i + 1], out var d)) s._duration = d;
             s._passive = System.Array.IndexOf(args, "-passive") >= 0;
             s._showcase = System.Array.IndexOf(args, "-gunshowcase") >= 0;
+            s._bestiary = System.Array.IndexOf(args, "-bestiary") >= 0;
             gm.Player.God = System.Array.IndexOf(args, "-god") >= 0;
             if (System.Array.IndexOf(args, "-lowgfx") >= 0)
             {
@@ -44,7 +46,11 @@ namespace ZombieShooter
             Debug.Log("[Smoke] started, duration " + s._duration + "s, god=" + gm.Player.God);
         }
 
-        void Start() => _gm.StartGame();
+        void Start()
+        {
+            if (_bestiary) _gm.EnterBestiary();
+            else _gm.StartGame();
+        }
 
         void Update()
         {
@@ -52,7 +58,7 @@ namespace ZombieShooter
             _t += dt;
             _frames++;
             _fpsAccum += dt;
-            Bot();
+            if (!_bestiary) Bot();
 
             if (_t >= _nextLog)
             {

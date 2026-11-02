@@ -7,8 +7,10 @@ CC-BY and OGA-BY assets **require** this attribution.
 
 | Asset | Author | License | Source |
 |---|---|---|---|
-| Zombie (walker / brute / boss) | bachosoftdesign | CC-BY 3.0 | https://poly.pizza/m/xqEzosAVYX |
-| Zombie (runner) | Quaternius | CC0 | https://poly.pizza/m/JoBvxIUpZP |
+| Zombie (walker / crawler / brute / The Butcher) | bachosoftdesign | CC-BY 3.0 | https://poly.pizza/m/xqEzosAVYX |
+| Animated Zombie (runner) | Quaternius | CC-BY 3.0 | https://poly.pizza/m/jkrEvQZb8J |
+| Fps Rig (arms + Glock 19, pistol view) | J-Toastie | CC-BY 3.0 | https://poly.pizza/m/uxko5LkGia |
+| Fps Rig AKM (arms, rifle and shotgun view) | J-Toastie | CC-BY 3.0 | https://poly.pizza/m/U6l6wjxFhC |
 | Glock | J-Toastie | CC-BY 3.0 | https://poly.pizza/m/q3lsX3tSta |
 | Mossberg 590A1 | J-Toastie | CC-BY 3.0 | https://poly.pizza/m/eAh1oHY32T |
 | AKM | J-Toastie | CC-BY 3.0 | https://poly.pizza/m/ZBBoDqAn0A |

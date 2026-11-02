@@ -3,13 +3,16 @@ using UnityEngine;
 
 namespace ZombieShooter
 {
-    public enum ZombieKind { Walker, Runner, Brute, Boss }
+    public enum ZombieKind { Walker, Runner, Crawler, Brute, Boss }
 
     /// <summary>
     /// A rigged, animated zombie (glTF models in Resources/Models/Zombies). Rises out of the ground,
-    /// shambles or sprints toward the player with obstacle avoidance and crowd separation, telegraphs
-    /// its attack with a real attack animation, flinches when shot, and plays a death animation.
+    /// shambles, sprints or crawls toward the player with obstacle avoidance and crowd separation,
+    /// telegraphs its attack with a real attack animation, flinches when shot, and plays a death animation.
     /// Body hits use the CharacterController capsule; headshots use a sphere glued to the head bone.
+    ///
+    /// Bodies: the office-worker zombie (walker, crawler, brute, boss - with tints and two walk styles),
+    /// the slim Quaternius runner, and "The Butcher" boss (a giant crimson walker with glowing eyes and a red aura).
     /// </summary>
     public class Zombie : MonoBehaviour
     {
@@ -19,8 +22,30 @@ namespace ZombieShooter
         public float Health { get; private set; }
         public float MaxHealth { get; private set; }
         public bool IsDead { get; private set; }
+        /// <summary>Bestiary/showcase zombie: animates in place, no AI, not counted as alive.</summary>
+        public bool Display { get; private set; }
+        public bool Enraged { get; private set; }
+
+        public static string NameOf(ZombieKind k) => k switch
+        {
+            ZombieKind.Runner => "RUNNER",
+            ZombieKind.Crawler => "CRAWLER",
+            ZombieKind.Brute => "BRUTE",
+            ZombieKind.Boss => "THE BUTCHER",
+            _ => "WALKER",
+        };
+
+        public static string DescriptionOf(ZombieKind k) => k switch
+        {
+            ZombieKind.Runner => "Fast and fragile. Wave 2+",
+            ZombieKind.Crawler => "Low, quick, bites ankles. Hard to hit. Wave 3+",
+            ZombieKind.Brute => "Huge, slow, hits hard. Wave 4+",
+            ZombieKind.Boss => "Every 5th wave. Glowing red eyes. Enrages at half health",
+            _ => "Slow, but there are many",
+        };
 
         const float BaseHeight = 1.8f;   // metres, before the per-kind scale
+        const string WalkerPath = "Zombies/zombie_walker";
 
         CharacterController _cc;
         SphereCollider _headCol;
@@ -34,6 +59,8 @@ namespace ZombieShooter
         AudioSource _voice;
         AudioLowPassFilter _lowPass;
         Material _bloodMat;
+        Light _auraLight;
+        Quaternion _deathStart;
 
         float _speed, _damage, _scale, _attackRange, _nominalAnimSpeed, _attackDuration;
         float _attackCd, _attackT = -1f, _flinchT, _flashT, _vy, _rise, _deathT, _groanT, _curSpeed, _stepDist;
@@ -41,12 +68,13 @@ namespace ZombieShooter
         Vector3 _moveDir, _knock, _riseFrom;
 
         /// <summary>Creates a zombie of <paramref name="kind"/> with stats scaled by <paramref name="wave"/>.</summary>
-        public static Zombie Spawn(ZombieKind kind, Vector3 feetPos, int wave, Transform parent)
+        public static Zombie Spawn(ZombieKind kind, Vector3 feetPos, int wave, Transform parent, bool display = false)
         {
             var go = new GameObject(kind + " Zombie");
             go.transform.SetParent(parent);
             go.transform.position = feetPos;
             var z = go.AddComponent<Zombie>();
+            z.Display = display;
             z.Setup(kind, wave);
             return z;
         }
@@ -60,17 +88,21 @@ namespace ZombieShooter
                 case ZombieKind.Runner:
                     _scale = Random.Range(0.92f, 1.0f); MaxHealth = 45 + w * 6; _speed = Mathf.Min(4.3f + w * 0.08f, 5.7f); _damage = 8;
                     break;
+                case ZombieKind.Crawler:
+                    _scale = Random.Range(0.95f, 1.05f); MaxHealth = 40 + w * 5; _speed = Mathf.Min(2.8f + w * 0.06f, 3.8f); _damage = 7;
+                    _tint = new Color(0.85f, 0.78f, 0.75f);
+                    break;
                 case ZombieKind.Brute:
-                    _scale = 1.3f; MaxHealth = 300 + w * 30; _speed = 1.6f + Mathf.Min(w * 0.04f, 0.8f); _damage = 28;
-                    _tint = new Color(0.62f, 0.72f, 0.6f);
+                    _scale = 1.4f; MaxHealth = 300 + w * 30; _speed = 1.6f + Mathf.Min(w * 0.04f, 0.8f); _damage = 28;
+                    _tint = new Color(0.42f, 0.5f, 0.4f);   // bloated, grey-green
                     break;
                 case ZombieKind.Boss:
-                    _scale = 1.85f; MaxHealth = 1400 + w * 120; _speed = 2.4f; _damage = 40;
-                    _tint = new Color(0.85f, 0.55f, 0.85f);
+                    _scale = 2.4f; MaxHealth = 1400 + w * 120; _speed = 2.1f; _damage = 40;
+                    _tint = new Color(0.85f, 0.25f, 0.22f);   // flayed crimson
                     break;
                 default:
-                    _scale = Random.Range(0.95f, 1.06f); MaxHealth = 68 + w * 10; _speed = Mathf.Min(1.9f + w * 0.1f, 3.4f) * Random.Range(0.9f, 1.1f); _damage = 12;
-                    _tint = Color.Lerp(Color.white, new Color(0.8f, 0.9f, 0.8f), Random.value);
+                    _scale = Random.Range(0.94f, 1.07f); MaxHealth = 68 + w * 10; _speed = Mathf.Min(1.9f + w * 0.1f, 3.4f) * Random.Range(0.9f, 1.1f); _damage = 12;
+                    _tint = WalkerTints[Random.Range(0, WalkerTints.Length)];
                     break;
             }
             Health = MaxHealth;
@@ -79,11 +111,13 @@ namespace ZombieShooter
             _bloodMat = Art.Mat(new Color(0.28f, 0.01f, 0.01f), 0.75f);
 
             BuildModel();
+            if (kind == ZombieKind.Boss) BuildBossExtras();
 
             _cc = gameObject.AddComponent<CharacterController>();
-            _cc.height = 1.5f;
-            _cc.radius = 0.3f;
-            _cc.center = new Vector3(0, 0.75f, 0);
+            bool low = kind == ZombieKind.Crawler;
+            _cc.height = low ? 0.7f : 1.5f;
+            _cc.radius = low ? 0.35f : 0.3f;
+            _cc.center = new Vector3(0, _cc.height / 2f, 0);
             _cc.stepOffset = 0.3f;
             _cc.minMoveDistance = 0f;
             _cc.enabled = false;   // enabled once fully risen
@@ -98,44 +132,62 @@ namespace ZombieShooter
             _lowPass = gameObject.AddComponent<AudioLowPassFilter>();   // muffles distant zombies
             _groanT = Random.Range(0.5f, 3f);
 
+            if (Display) { _rise = 1f; return; }
+
             // Rise out of the ground.
             _riseFrom = transform.position - Vector3.up * 2f * _scale;
             transform.position = _riseFrom;
             _rise = 0f;
-
             Alive.Add(this);
         }
+
+        // Skin/clothes variations multiplied over the texture: fresh, rotting green, bloody, drowned blue, jaundiced, ashen.
+        static readonly Color[] WalkerTints =
+        {
+            Color.white, new Color(0.82f, 0.95f, 0.82f), new Color(0.95f, 0.82f, 0.78f),
+            new Color(0.78f, 0.82f, 0.95f), new Color(0.92f, 0.9f, 0.72f), new Color(0.7f, 0.7f, 0.7f),
+        };
 
         void BuildModel()
         {
             bool runner = Kind == ZombieKind.Runner;
-            string path = runner ? "Zombies/zombie_runner" : "Zombies/zombie_walker";
+            string path = runner ? "Zombies/zombie_runner" : WalkerPath;
             _model = Instantiate(Models.Prefab(path), transform).transform;
             _model.name = "Model";
             _model.localPosition = Vector3.zero;
             _model.localRotation = Quaternion.identity;
+
             _clips = Models.Clips(path);
 
             if (runner)
             {
-                _move = Clip("Run"); _attack = Clip("Attack"); _hit = Clip("HitRecieve"); _death = Clip("Death"); _idle = Clip("Idle");
+                // Quaternius "Animated Zombie": run / bite / idle (no hit or death clips; death is a procedural topple).
+                _move = Clip("ZombieRun"); _attack = Clip("ZombieBite"); _hit = null; _death = null; _idle = Clip("ZombieIdle");
                 _nominalAnimSpeed = 4.2f;   // m/s the run cycle was authored for (tuned by eye)
                 _attackDuration = 0.65f;
+            }
+            else if (Kind == ZombieKind.Crawler)
+            {
+                _move = Clip("Running_Crawl"); _attack = Clip("Bite_ground"); _hit = Clip("Running_Crawl"); _death = Clip("Die2"); _idle = Clip("Crawl");
+                _nominalAnimSpeed = 2.6f;
+                _attackDuration = 0.9f;
             }
             else
             {
                 _move = Clip(Kind == ZombieKind.Walker && Random.value < 0.5f ? "Walk2" : "Walk");
-                _attack = Clip(Random.value < 0.75f ? "Attack" : "Headbutt");
+                _attack = Clip(Kind == ZombieKind.Boss || Random.value < 0.25f ? "Headbutt" : "Attack");
                 _hit = Clip("Hit_reaction"); _death = Clip(Random.value < 0.5f ? "Die" : "Die2"); _idle = Clip("Idle");
                 _nominalAnimSpeed = _move != null && _move.name.EndsWith("Walk2") ? 1.5f : 1.0f;
                 _attackDuration = Kind == ZombieKind.Walker ? 1.15f : 1.4f;
             }
 
             _anim = new ModelAnimator(_model.GetComponentInChildren<Animator>() ?? _model.gameObject.AddComponent<Animator>(), name);
-            _anim.Play(_idle, 0f);
+            _anim.Play(Kind == ZombieKind.Crawler ? _move : _idle, 0f);
             _anim.Evaluate();
 
             // Normalise the height using the top-of-head bone, so every model stands BaseHeight * scale tall.
+            // (Crawlers are measured in their standing idle pose before switching to the crawl.)
+            if (Kind == ZombieKind.Crawler) { _anim.Play(_clips.TryGetValue("Idle", out var stand) ? stand : _idle, 0f); _anim.Evaluate(); }
             var top = Models.FindDeep(_model, "HeadTop_End") ?? Models.FindDeep(_model, "Head_end") ?? Models.FindDeep(_model, "Head");
             _headBone = Models.FindDeep(_model, runner ? "Head" : "mixamorig:Head");
             if (top != null)
@@ -143,6 +195,7 @@ namespace ZombieShooter
                 float h = top.position.y - transform.position.y;
                 if (h > 0.05f) _model.localScale *= BaseHeight * _scale / h;
             }
+            if (Kind == ZombieKind.Crawler) _anim.Play(_move, 0f);
 
             // Headshot hitbox follows the animated head.
             if (_headBone != null)
@@ -159,10 +212,36 @@ namespace ZombieShooter
             foreach (var r in _renderers)
             {
                 r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
-                if (r is SkinnedMeshRenderer smr) smr.updateWhenOffscreen = false;
+                if (r is SkinnedMeshRenderer smr) smr.updateWhenOffscreen = Display;
             }
             _mpb = new MaterialPropertyBlock();
             ApplyTint(_tint);
+        }
+
+        /// <summary>
+        /// The Butcher: glowing red eyes on the head bone and a red aura light, so the silhouette reads from
+        /// anywhere in the dark lot.
+        /// </summary>
+        void BuildBossExtras()
+        {
+            if (_headBone == null) return;
+            var eyeMat = Art.Mat(new Color(1f, 0.08f, 0.02f), 0f, 8f);
+            var fwd = transform.forward;
+            var right = transform.right;
+            foreach (float side in new[] { -1f, 1f })
+            {
+                var eye = Art.Prim(PrimitiveType.Sphere, null, Vector3.zero, Vector3.one * 0.045f * _scale, eyeMat, false, "Eye");
+                eye.transform.position = _headBone.position + Vector3.up * 0.06f * _scale + fwd * 0.1f * _scale + right * side * 0.035f * _scale;
+                eye.transform.SetParent(_headBone, true);
+                eye.GetComponent<Renderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            _auraLight = new GameObject("Boss Aura").AddComponent<Light>();
+            _auraLight.transform.SetParent(transform, false);
+            _auraLight.transform.localPosition = new Vector3(0, 1.4f, 0.35f);
+            _auraLight.type = LightType.Point;
+            _auraLight.color = new Color(1f, 0.12f, 0.05f);
+            _auraLight.range = 9f;
+            _auraLight.intensity = 3.5f;
         }
 
         AnimationClip Clip(string n) => _clips.TryGetValue(n, out var c) ? c : null;
@@ -181,7 +260,7 @@ namespace ZombieShooter
         /// <summary>Apply bullet damage. Headshots are already multiplied by the caller.</summary>
         public void TakeHit(float damage, Vector3 point, Vector3 dir, bool headshot)
         {
-            if (IsDead) return;
+            if (IsDead || Display) return;
             Health -= damage;
             _flashT = 0.07f;
             ApplyTint(_tint * 1.9f + new Color(0.4f, 0f, 0f));
@@ -195,10 +274,23 @@ namespace ZombieShooter
             Sfx.At(headshot ? "impact_headshot" : "impact_flesh", point, headshot ? 1f : 0.8f);
 
             // Heavy hits make walkers/runners flinch (not mid-attack, not the big ones).
-            if (Health > 0f && damage >= 25f && _attackT < 0f && massFactor >= 1f && _rise >= 1f && Random.value < 0.6f)
+            if (Health > 0f && damage >= 25f && _attackT < 0f && massFactor >= 1f && _rise >= 1f && Kind != ZombieKind.Crawler && _hit != null && Random.value < 0.6f)
             {
                 _flinchT = 0.35f;
                 _anim.Play(_hit, 0.05f, false);
+            }
+
+            // The Butcher enrages at half health: faster, roars, aura flares.
+            if (Kind == ZombieKind.Boss && !Enraged && Health <= MaxHealth * 0.5f && Health > 0f)
+            {
+                Enraged = true;
+                _speed *= 1.6f;
+                _attackDuration *= 0.75f;
+                if (_auraLight != null) { _auraLight.intensity = 6f; _auraLight.range = 12f; }
+                var roar = Sfx.Pick("monster_roar");
+                if (roar != null) { _voice.pitch = 0.6f; _voice.PlayOneShot(roar, 1f); }
+                GameManager.I.Player.Shake(0.25f);
+                GameManager.I.Hud.Banner("THE BUTCHER IS ENRAGED", "", 2f);
             }
 
             if (Health <= 0f) Die(headshot, flat);
@@ -215,13 +307,16 @@ namespace ZombieShooter
             ApplyTint(_tint);
 
             _anim.Speed = 1f;
-            _anim.Play(_death, 0.1f, false);
+            if (_death != null) _anim.Play(_death, 0.1f, false);
+            else _anim.Speed = 0f;   // freeze the pose; DeathUpdate topples the body
+            _deathStart = transform.rotation;
             if (headshot && _headBone != null)
                 Debris.Burst(_headBone.position, Vector3.up + dir * 0.5f, _bloodMat, 16, 4f, 0.06f);
 
-            _voice.pitch = Kind == ZombieKind.Runner ? 1.1f : Kind == ZombieKind.Walker ? 0.95f : 0.7f;
+            _voice.pitch = Kind == ZombieKind.Runner ? 1.1f : Kind == ZombieKind.Walker ? 0.95f : 0.65f;
             var clip = Kind == ZombieKind.Boss || Kind == ZombieKind.Brute ? Sfx.Pick("monster_roar") : Sfx.Pick("zombie_death");
             if (clip != null) _voice.PlayOneShot(clip, 1f);
+            if (_auraLight != null) _auraLight.intensity = 1.5f;
 
             Decals.Pool(transform.position, _scale);
             GameManager.I.OnZombieKilled(this, headshot);
@@ -232,6 +327,8 @@ namespace ZombieShooter
             float dt = Time.deltaTime;
             _anim.Update(dt);
             if (_flashT > 0f) { _flashT -= dt; if (_flashT <= 0f) ApplyTint(_tint); }
+            if (_auraLight != null && !IsDead) _auraLight.intensity = (Enraged ? 6f : 3.5f) * (0.85f + 0.15f * Mathf.Sin(Time.time * 3f));
+            if (Display) return;
             UpdateAudioFilter();
 
             if (IsDead) { DeathUpdate(dt); return; }
@@ -248,7 +345,7 @@ namespace ZombieShooter
             Vector3 desired = dist > 0.01f ? to / dist : transform.forward;
 
             // Obstacle avoidance: if something solid (not a zombie / the player) is ahead, slide along it.
-            var chest = transform.position + Vector3.up * 0.7f * _scale;
+            var chest = transform.position + Vector3.up * (Kind == ZombieKind.Crawler ? 0.35f : 0.7f) * _scale;
             if (Physics.SphereCast(chest, 0.3f * _scale, desired, out var hit, 1.8f * _scale, ~0, QueryTriggerInteraction.Ignore)
                 && hit.collider.GetComponentInParent<Zombie>() == null && hit.collider.GetComponent<PlayerController>() == null)
             {
@@ -288,8 +385,9 @@ namespace ZombieShooter
                 _hitPending = true;
                 _attackCd = _attackDuration + (Kind == ZombieKind.Runner ? 0.3f : 0.5f);
                 _anim.Speed = _attack != null ? _attack.length / _attackDuration : 1f;
-                _anim.Play(_attack, 0.12f, false);
-                _voice.pitch = Random.Range(0.92f, 1.08f) * (_scale > 1.2f ? 0.75f : 1f);
+                // Crawlers bite: start at the lunge part of the long ground-bite clip.
+                _anim.Play(_attack, 0.12f, false, Kind == ZombieKind.Crawler && _attack != null ? _attack.length * 0.3f : 0f);
+                _voice.pitch = Random.Range(0.92f, 1.08f) * (_scale > 1.2f ? 0.7f : 1f);
                 var a = _scale > 1.2f ? Sfx.Pick("monster_roar") : Sfx.Pick("zombie_attack");
                 if (a != null) _voice.PlayOneShot(a, 1f);
             }
@@ -299,7 +397,11 @@ namespace ZombieShooter
                 if (_hitPending && _attackT >= 0.5f)
                 {
                     _hitPending = false;
-                    if (dist < _attackRange * 1.25f && !player.Dead) player.TakeDamage(_damage);
+                    if (dist < _attackRange * 1.25f && !player.Dead)
+                    {
+                        player.TakeDamage(_damage);
+                        if (Kind == ZombieKind.Boss) player.Shake(0.3f);
+                    }
                 }
                 if (_attackT >= 1f) _attackT = -1f;
             }
@@ -308,8 +410,8 @@ namespace ZombieShooter
             if (_attackT < 0f && _flinchT <= 0f)
             {
                 bool moving = _curSpeed > 0.15f;
-                _anim.Play(moving ? _move : _idle, 0.25f);
-                _anim.Speed = moving ? Mathf.Clamp(_curSpeed / (_nominalAnimSpeed * _scale), 0.4f, 2.2f) : 1f;
+                _anim.Play(moving || Kind == ZombieKind.Crawler ? _move : _idle, 0.25f);
+                _anim.Speed = moving ? Mathf.Clamp(_curSpeed / (_nominalAnimSpeed * _scale), 0.4f, 2.2f) : (Kind == ZombieKind.Crawler ? 0.2f : 1f);
             }
 
             // --- Move ---
@@ -318,22 +420,31 @@ namespace ZombieShooter
             _knock = Vector3.MoveTowards(_knock, Vector3.zero, dt * 8f);
             _cc.Move((_moveDir * _curSpeed + _knock + Vector3.up * _vy) * dt);
 
-            // --- Footsteps (dragging feet on asphalt) ---
+            // --- Footsteps (dragging feet on asphalt; the Butcher's shake the ground) ---
             _stepDist += _curSpeed * dt;
-            float stride = (Kind == ZombieKind.Runner ? 1.4f : 0.8f) * _scale;
+            float stride = (Kind == ZombieKind.Runner ? 1.4f : Kind == ZombieKind.Crawler ? 0.6f : 0.8f) * _scale;
             if (_stepDist > stride)
             {
                 _stepDist = 0f;
-                var step = Sfx.Pick(Kind == ZombieKind.Runner ? "step_concrete" : "step_drag");
-                if (step != null) _voice.PlayOneShot(step, Kind == ZombieKind.Runner ? 0.45f : 0.3f * _scale);
+                if (Kind == ZombieKind.Boss)
+                {
+                    var thud = Sfx.Pick("impact_stone");
+                    if (thud != null) { _voice.pitch = 0.35f; _voice.PlayOneShot(thud, 1f); }
+                    if (dist < 18f) player.Shake(0.06f * (1f - dist / 18f));
+                }
+                else
+                {
+                    var step = Sfx.Pick(Kind == ZombieKind.Runner ? "step_concrete" : "step_drag");
+                    if (step != null) _voice.PlayOneShot(step, Kind == ZombieKind.Runner ? 0.45f : 0.3f * _scale);
+                }
             }
 
             // --- Voice ---
             _groanT -= dt;
             if (_groanT <= 0f)
             {
-                _groanT = Random.Range(2.5f, 7f);
-                _voice.pitch = (Kind == ZombieKind.Runner ? 1.15f : _scale > 1.2f ? 0.75f : 1f) * Random.Range(0.9f, 1.1f);
+                _groanT = Random.Range(2.5f, 7f) * (Kind == ZombieKind.Boss ? 0.7f : 1f);
+                _voice.pitch = (Kind == ZombieKind.Runner ? 1.15f : Kind == ZombieKind.Crawler ? 1.25f : _scale > 1.2f ? 0.7f : 1f) * Random.Range(0.9f, 1.1f);
                 var g = _scale > 1.2f ? Sfx.Pick("monster_roar") : Sfx.Pick(Random.value < 0.6f ? "zombie_moan" : "zombie_growl");
                 if (g != null) _voice.PlayOneShot(g, 0.9f);
             }
@@ -352,10 +463,10 @@ namespace ZombieShooter
         {
             if (_rise == 0f)
             {
-                Debris.Burst(_riseFrom + Vector3.up * 2f * _scale, Vector3.up, Art.Mat(new Color(0.18f, 0.15f, 0.12f)), 12, 3f, 0.08f);
-                if (Kind == ZombieKind.Boss) { var r = Sfx.Pick("monster_roar"); if (r != null) _voice.PlayOneShot(r, 1f); }
+                Debris.Burst(_riseFrom + Vector3.up * 2f * _scale, Vector3.up, Art.Mat(new Color(0.18f, 0.15f, 0.12f)), Kind == ZombieKind.Boss ? 40 : 12, 3f, 0.08f * (Kind == ZombieKind.Boss ? 2f : 1f));
+                if (Kind == ZombieKind.Boss) { var r = Sfx.Pick("monster_roar"); if (r != null) { _voice.pitch = 0.6f; _voice.PlayOneShot(r, 1f); } }
             }
-            _rise = Mathf.Min(1f, _rise + dt / 1.4f);
+            _rise = Mathf.Min(1f, _rise + dt / (Kind == ZombieKind.Boss ? 2.6f : 1.4f));
             float e = 1f - (1f - _rise) * (1f - _rise);
             transform.position = _riseFrom + Vector3.up * 2f * _scale * e;
             if (_rise >= 1f)
@@ -374,9 +485,26 @@ namespace ZombieShooter
         void DeathUpdate(float dt)
         {
             _deathT += dt;
+            if (_death == null)
+            {
+                // No death clip: fall backward around the feet with an ease-in.
+                float t = Mathf.Clamp01(_deathT / 0.6f);
+                transform.rotation = _deathStart * Quaternion.Euler(-85f * t * t, 0, 0);
+            }
             if (_deathT > 4.5f) transform.position += Vector3.down * dt * 0.4f * _scale;   // sink into the ground
             if (_deathT > 7f) Destroy(gameObject);
         }
+
+        /// <summary>Bestiary pose: loop a characterful clip in place.</summary>
+        public void PlayShowcase()
+        {
+            if (Kind == ZombieKind.Boss && _clips.TryGetValue("Scream", out var scream)) _anim.Play(scream, 0.2f);
+            else _anim.Play(Kind == ZombieKind.Crawler || Kind == ZombieKind.Runner ? _move : _idle, 0.2f);
+            _anim.Speed = Kind == ZombieKind.Crawler ? 0.6f : 1f;
+        }
+
+        /// <summary>World position just above the head, for HUD labels and the boss bar.</summary>
+        public Vector3 LabelPoint => (_headBone != null ? _headBone.position : transform.position + Vector3.up * BaseHeight * _scale) + Vector3.up * 0.35f * _scale;
 
         void OnDestroy()
         {

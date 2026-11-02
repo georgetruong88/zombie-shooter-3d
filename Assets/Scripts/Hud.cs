@@ -39,13 +39,15 @@ namespace ZombieShooter
         void Awake()
         {
             // Radial gradient: transparent centre, opaque edges. Tinted red at draw time.
-            const int n = 128;
-            _vignette = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp };
+            const int n = 256;
+            var rng = new System.Random(5);
+            _vignette = new Texture2D(n, n, TextureFormat.RGBA32, false) { wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
             for (int y = 0; y < n; y++)
                 for (int x = 0; x < n; x++)
                 {
                     float dx = (x + 0.5f) / n * 2f - 1f, dy = (y + 0.5f) / n * 2f - 1f;
-                    float a = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.45f, 1.35f, Mathf.Sqrt(dx * dx + dy * dy)));
+                    float a = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(0.5f, 1.4f, Mathf.Sqrt(dx * dx + dy * dy)));
+                    a = Mathf.Clamp01(a + ((float)rng.NextDouble() - 0.5f) / 128f);   // dither: hides 8-bit banding
                     _vignette.SetPixel(x, y, new Color(1, 1, 1, a));
                 }
             _vignette.Apply();
@@ -110,7 +112,7 @@ namespace ZombieShooter
             if (p != null)
             {
                 float low = p.Health < 35f && !p.Dead ? (0.35f + 0.2f * Mathf.Sin(Time.unscaledTime * 6f)) * (1f - p.Health / 35f) : 0f;
-                float a = Mathf.Max(_damage * 0.85f, low, p.Dead ? 0.7f : 0f);
+                float a = Mathf.Min(0.62f, Mathf.Max(_damage * 0.7f, low * 0.8f, p.Dead ? 0.6f : 0f));
                 if (a > 0.01f)
                 {
                     GUI.color = new Color(0.65f, 0f, 0f, a);
@@ -122,6 +124,7 @@ namespace ZombieShooter
             switch (gm.State)
             {
                 case GameManager.GameState.Title: DrawTitle(gm, W, H); return;
+                case GameManager.GameState.Bestiary: DrawBestiary(gm, W, H); return;
                 case GameManager.GameState.GameOver: DrawGameOver(gm, W, H); return;
             }
 
@@ -214,6 +217,29 @@ namespace ZombieShooter
             Text(new Rect(W - S(440), S(20), S(400), S(44)), gm.Score.ToString("N0"), 36, Color.white, TextAnchor.MiddleRight);
             Text(new Rect(W - S(440), S(62), S(400), S(30)), "KILLS " + gm.Kills + "   BEST " + gm.HighScore.ToString("N0"), 18, new Color(1, 1, 1, 0.6f), TextAnchor.MiddleRight);
 
+            // --- Boss bar: name + health, top of screen ---
+            var boss = gm.CurrentBoss;
+            if (boss != null && !boss.IsDead)
+            {
+                float bw = Mathf.Min(W * 0.5f, S(760)), bx = (W - bw) / 2f, by = S(132);
+                Text(new Rect(bx, by - S(28), bw, S(26)), boss.Enraged ? "THE BUTCHER  —  ENRAGED" : "THE BUTCHER", 24,
+                     boss.Enraged ? new Color(1f, 0.25f, 0.15f) : new Color(1f, 0.85f, 0.8f));
+                Bar(new Rect(bx, by, bw, S(14)), boss.Health / boss.MaxHealth, new Color(0.75f, 0.06f, 0.04f), new Color(0, 0, 0, 0.6f));
+                // Off-screen pointer so you always know where he is.
+                var sp = gm.Player.Cam.WorldToScreenPoint(boss.LabelPoint);
+                bool onScreen = sp.z > 0 && sp.x > 0 && sp.x < W && sp.y > 0 && sp.y < H;
+                if (!onScreen)
+                {
+                    var rel = gm.Player.transform.InverseTransformPoint(boss.transform.position);
+                    float ang = Mathf.Atan2(rel.x, rel.z) * Mathf.Rad2Deg;
+                    var old = GUI.matrix;
+                    var c = new Vector2(W / 2f, H / 2f);
+                    GUIUtility.RotateAroundPivot(ang, c);
+                    Text(new Rect(c.x - S(20), c.y - S(170), S(40), S(40)), "▲", 34, new Color(1f, 0.2f, 0.1f, 0.8f));
+                    GUI.matrix = old;
+                }
+            }
+
             // --- Centre banner (wave start / cleared) ---
             if (_bannerT > 0f && !string.IsNullOrEmpty(_banner))
             {
@@ -236,8 +262,29 @@ namespace ZombieShooter
                 "F  flashlight        ESC  pause        Headshots deal double damage";
             Text(new Rect(0, H * 0.52f, W, S(120)), controls, 22, new Color(1, 1, 1, 0.85f), TextAnchor.MiddleCenter, false);
             Text(new Rect(0, H * 0.72f, W, S(50)), "CLICK TO START", 38, new Color(1f, 0.85f, 0.4f, pulse));
+            Text(new Rect(0, H * 0.72f + S(46), W, S(30)), "B  —  BESTIARY (see every zombie, including the boss)", 20, new Color(1, 1, 1, 0.75f));
             if (gm.HighScore > 0)
                 Text(new Rect(0, H * 0.72f + S(60), W, S(30)), "BEST SCORE  " + gm.HighScore.ToString("N0"), 20, new Color(1, 1, 1, 0.6f));
+        }
+
+        /// <summary>Names and descriptions floating over each zombie in the bestiary lineup.</summary>
+        void DrawBestiary(GameManager gm, float W, float H)
+        {
+            Fill(new Rect(0, 0, W, S(90)), new Color(0, 0, 0, 0.55f));
+            Text(new Rect(0, S(14), W, S(50)), "BESTIARY", 44, new Color(0.9f, 0.15f, 0.1f));
+            Text(new Rect(0, S(58), W, S(26)), "B / ESC / CLICK  —  back", 18, new Color(1, 1, 1, 0.7f));
+            var cam = gm.Player.Cam;
+            foreach (var z in gm.Showcase)
+            {
+                if (z == null) continue;
+                var sp = cam.WorldToScreenPoint(z.LabelPoint);
+                if (sp.z <= 0) continue;
+                float x = sp.x, y = H - sp.y;
+                bool boss = z.Kind == ZombieKind.Boss;
+                var col = boss ? new Color(1f, 0.25f, 0.15f) : Color.white;
+                Text(new Rect(x - S(160), y - S(56), S(320), S(32)), Zombie.NameOf(z.Kind), boss ? 30 : 22, col);
+                Text(new Rect(x - S(180), y - S(28), S(360), S(26)), Zombie.DescriptionOf(z.Kind), 15, new Color(1, 1, 1, 0.75f), TextAnchor.MiddleCenter, false);
+            }
         }
 
         void DrawPause(float W, float H)

@@ -114,6 +114,8 @@ namespace ZombieShooter
             float dt = Time.deltaTime;
             if (gm == null) return;
 
+            if (gm.State == GameManager.GameState.Bestiary) { ApplyView(dt); return; }
+
             // Title screen: slow cinematic pan of the arena.
             if (gm.State == GameManager.GameState.Title)
             {

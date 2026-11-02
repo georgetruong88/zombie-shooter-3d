@@ -4,7 +4,7 @@ First-person wave-survival zombie shooter set in a foggy parking lot at night. T
 It uses real assets (all free, see [CREDITS.md](CREDITS.md)):
 
 - **Zombies:** rigged, animated models (walk, run, attack, headbutt, flinch, two deaths, boss scream), driven by a Playables cross-fader. Walk and run speed is matched to movement so feet don't slide. The headshot hitbox follows the animated head bone.
-- **Guns:** Glock, Mossberg 590A1 and AKM models. Spent brass and shotgun shells eject with physics and tinkle when they land.
+- **Guns:** first-person gloved arms with idle, shoot and reload animations, holding a Glock, Mossberg 590A1 and AKM. Spent brass and shotgun shells eject with physics and tinkle when they land.
 - **Recorded sound:** real 1911, Benelli Nova and AK-47 shots, layered close-mic plus distant echo. Also reloads, dry-fire, flesh and bone impacts, surface ricochets, zombie moans/attacks/deaths, monster roars, concrete footsteps, pain cries, panic breathing at low HP, and a cricket and crow night ambience. A city reverb zone covers the arena, and distant zombies are muffled by a low-pass filter.
 - **World:** PBR asphalt and concrete (Poly Haven), wrecked cars, a police car with strobing lights, containers, dumpsters, trash, tyres, chain-link barriers, burning barrels and sodium street lamps.
 - **Rendering:** deferred lighting, soft shadows, a weapon-mounted flashlight (F), bullet-hole and blood decals, and post-processing (ACES grade, bloom, ambient occlusion, vignette, grain).
@@ -49,6 +49,7 @@ On the real Iris Xe GPU at full quality, a 45 s bot run at 1280×720 held 58–6
 | Mouse | aim, LMB fire (hold for rifle) |
 | R | reload |
 | F | flashlight |
+| B (title screen) | bestiary: see every zombie type, including the boss |
 | 1 / 2 / 3, wheel | switch weapon |
 | Esc / P | pause (−/+ change mouse sensitivity, Q quit) |
 
@@ -56,11 +57,12 @@ On the real Iris Xe GPU at full quality, a 45 s bot run at 1280×720 held 58–6
 
 - **Waves.** Wave *n* has `5 + 3n` zombies, and they rise out of the ground along the perimeter. After you clear a wave you get a score bonus, ammo and +15 HP, then 8 s until the next one.
 - **Zombies**
-  - **Walker**: the basic zombie.
-  - **Runner** (wave 2+): fast and fragile.
-  - **Brute** (wave 3+): big and tanky, always drops loot.
-  - **Boss** (every 5th wave).
-  - Every attack is telegraphed by an overhead wind-up and a slam. If you back off before the slam lands, you take no damage.
+  - **Walker:** 6 skin/clothing tints and 2 walk styles.
+  - **Runner** (wave 2+): fast, lunges to bite.
+  - **Crawler** (wave 3+): drags itself low and fast, bites ankles, hard to hit.
+  - **Brute** (wave 4+): bloated and tanky, always drops loot.
+  - **The Butcher** (every 5th wave): a 2.4× crimson giant with glowing red eyes and a red aura. He rises in front of you while the lamps stutter, gets a named health bar and an off-screen pointer, his steps shake the ground, and he enrages at half health.
+  - Every attack is telegraphed by an attack animation. Back off before the strike lands and it misses.
 - **Weapons**
   - **Pistol**: infinite reserve ammo.
   - **Shotgun**: unlocks at wave 3. 9 pellets, damage falls off with range.

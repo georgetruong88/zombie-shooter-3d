@@ -15,8 +15,18 @@ namespace ZombieShooter
         const float ObstacleRadius = 31f;     // keep cover away from the spawn ring so zombies never rise inside a car
         public static readonly Color FogColor = new Color(0.045f, 0.05f, 0.065f);
 
+        static readonly List<Light> Lamps = new List<Light>();
+
+        /// <summary>Street lamps stutter (dim/flash) for a few seconds, e.g. when the Butcher rises.</summary>
+        public static void FlickerLamps(float seconds)
+        {
+            foreach (var l in Lamps)
+                if (l != null) l.gameObject.AddComponent<LampStutter>().Duration = seconds * Random.Range(0.8f, 1.2f);
+        }
+
         public static List<Vector3> Build(Transform root)
         {
+            Lamps.Clear();
             // Deterministic layout every run, then restore randomness for gameplay.
             var oldState = Random.state;
             Random.InitState(1337);
@@ -191,6 +201,7 @@ namespace ZombieShooter
             var lampPos = pos + toArm * 2f + Vector3.up * (b.max.y - 0.35f);
             var l = MakeLight(root, lampPos, new Color(1f, 0.72f, 0.42f), 19f, 3.2f);
             l.shadows = LightShadows.None;
+            Lamps.Add(l);
         }
 
         static Light MakeLight(Transform parent, Vector3 pos, Color color, float range, float intensity)
@@ -203,6 +214,22 @@ namespace ZombieShooter
             l.range = range;
             l.intensity = intensity;
             return l;
+        }
+    }
+
+    /// <summary>Temporary electrical stutter on a lamp; restores the original intensity and removes itself.</summary>
+    public class LampStutter : MonoBehaviour
+    {
+        public float Duration = 3f;
+        Light _l;
+        float _base, _t;
+        void Start() { _l = GetComponent<Light>(); _base = _l.intensity; }
+        void Update()
+        {
+            _t += Time.deltaTime;
+            if (_t >= Duration) { _l.intensity = _base; Destroy(this); return; }
+            // Mostly dark with random bright pops, like a failing sodium lamp.
+            _l.intensity = Random.value < 0.18f ? _base * Random.Range(0.8f, 1.4f) : _base * Random.Range(0f, 0.12f);
         }
     }
 

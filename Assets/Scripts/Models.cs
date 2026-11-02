@@ -86,6 +86,18 @@ namespace ZombieShooter
             return root;
         }
 
+        /// <summary>Finds a descendant with exactly this name.</summary>
+        public static Transform FindExact(Transform t, string name)
+        {
+            if (t.name == name) return t;
+            for (int i = 0; i < t.childCount; i++)
+            {
+                var r = FindExact(t.GetChild(i), name);
+                if (r != null) return r;
+            }
+            return null;
+        }
+
         /// <summary>Finds a descendant whose name contains <paramref name="part"/> (case-insensitive).</summary>
         public static Transform FindDeep(Transform t, string part)
         {
