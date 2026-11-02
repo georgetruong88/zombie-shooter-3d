@@ -20,6 +20,18 @@ CC-BY and OGA-BY assets **require** this attribution.
 | Shipping Container | Clint Chilcott | CC-BY 3.0 | https://poly.pizza/m/dlBoC4Wkzp2 |
 | Broken Car, Police Car, Exploding Barrel, Street Light, Trash Bags, Tires, Barrier Large | Quaternius | Public Domain (CC0) | https://poly.pizza/u/Quaternius |
 
+## Unity Asset Store packs (free, Standard Unity Asset Store EULA, not redistributed in this repo)
+
+| Pack | Publisher | Used for |
+|---|---|---|
+| FREE Zombie Male AAB | Studio New Punch | "Rotting man" |
+| FREE Shirtless Zombie | Studio New Punch | "Shirtless man", brutes |
+| Free Female Zombie | AisenCorporation | Female zombie |
+| Zombie | Pxltiger | 3 male bodies + walk/run/attack/fall-death animations |
+| Modern Zombie Free | Artalasky | "Bald man" |
+| City People FREE Samples | Denys Almaral | Turned civilians: men, women, policewoman, doctor, worker, elderly woman, two children |
+| Zombie Monster Animations FREE | Kevin Iglesias | Humanoid zombie walk/attack/damage/death/idle (retargeted onto every body) |
+
 ## Textures
 
 | Asset | Author | License | Source |

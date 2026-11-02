@@ -56,6 +56,7 @@ namespace ZombieShooter
         };
 
         Civilian _civ;
+        ZombieRoster.Body _stock;   // Asset Store humanoid body (realistic zombies, city people incl. kids/elderly)
         float _voicePitch = 1f, _hunch;
         Transform _upperL, _upperR, _lowerL, _lowerR, _abdomen, _neck;
         float _poseWeight, _headTilt;
@@ -105,21 +106,48 @@ namespace ZombieShooter
         /// <param name="civilian">-2 = random body, -1 = office zombie, 0.. = index into <see cref="Civilians"/>.</param>
         /// <param name="age">null = random (walkers/runners only).</param>
         public static Zombie Spawn(ZombieKind kind, Vector3 feetPos, int wave, Transform parent, bool display = false,
-                                   int civilian = -2, ZombieAge? age = null)
+                                   int civilian = -2, ZombieAge? age = null, int stock = -2)
         {
             var go = new GameObject(kind + " Zombie");
             go.transform.SetParent(parent);
             go.transform.position = feetPos;
             var z = go.AddComponent<Zombie>();
             z.Display = display;
-            z.ChooseBody(kind, civilian, age);
+            z.ChooseBody(kind, civilian, age, stock);
             z.Setup(kind, wave);
             return z;
         }
 
         /// <summary>Walkers: 70% turned civilians; runners: 45% sprinting teens. Ages: 20% young, 20% elderly.</summary>
-        void ChooseBody(ZombieKind kind, int civilian, ZombieAge? age)
+        void ChooseBody(ZombieKind kind, int civilian, ZombieAge? age, int stock = -2)
         {
+            // Asset Store humanoid bodies (if imported): most walkers and runners, all brutes.
+            var roster = ZombieRoster.Instance;
+            if (roster != null && stock == -2 && civilian == -2)
+            {
+                float p = kind == ZombieKind.Walker ? 0.75f : kind == ZombieKind.Runner ? 0.6f : kind == ZombieKind.Brute ? 1f : 0f;
+                if (Random.value < p)
+                {
+                    // Brutes are the big realistic zombies only (no children or city people).
+                    var pool = System.Array.FindAll(roster.Bodies, b => kind != ZombieKind.Brute || !b.Civilian);
+                    stock = System.Array.IndexOf(roster.Bodies, pool[Random.Range(0, pool.Length)]);
+                }
+            }
+            if (roster != null && stock >= 0 && stock < roster.Bodies.Length)
+            {
+                _stock = roster.Bodies[stock];
+                if (_stock.Age != ZombieAge.Adult) Age = _stock.Age;
+                else
+                {
+                    float r = Random.value;
+                    Age = age ?? (kind == ZombieKind.Walker && _stock.Civilian && r < 0.15f ? ZombieAge.Old : ZombieAge.Adult);
+                }
+                string body = _stock.Name;
+                if (_stock.Age == ZombieAge.Adult && Age == ZombieAge.Old) body = "ELDERLY " + (_stock.Female ? "WOMAN" : "MAN");
+                Label = NameOf(kind) + (kind <= ZombieKind.Runner || kind == ZombieKind.Brute ? "  ·  " + body : "");
+                return;
+            }
+
             if (kind == ZombieKind.Walker)
             {
                 if (civilian == -2) civilian = Random.value < 0.7f ? Random.Range(0, Civilians.Length) : -1;
@@ -168,17 +196,21 @@ namespace ZombieShooter
                     break;
             }
             if (_civ != null) _tint = CivilianTints[Random.Range(0, CivilianTints.Length)];
+            bool intrinsicAge = _stock != null && _stock.Age != ZombieAge.Adult;   // a real child/elderly model: no extra shrink
+            if (_stock != null) _tint = _stock.Civilian ? CivilianTints[Random.Range(0, CivilianTints.Length)]
+                                       : kind == ZombieKind.Brute ? new Color(0.62f, 0.68f, 0.6f) : StockTints[Random.Range(0, StockTints.Length)];
             switch (Age)
             {
                 case ZombieAge.Young:   // smaller, quicker, weaker, higher voice
-                    _scale *= 0.82f; _speed *= 1.15f; MaxHealth *= 0.8f; _voicePitch = 1.35f;
+                    if (!intrinsicAge) _scale *= 0.82f; _speed *= 1.15f; MaxHealth *= 0.8f; _voicePitch = 1.35f;
                     break;
                 case ZombieAge.Old:     // stooped, slow, ashen, deeper voice
-                    _scale *= 0.95f; _speed *= 0.72f; MaxHealth *= 0.85f; _voicePitch = 0.85f; _hunch = 14f;
+                    if (!intrinsicAge) _scale *= 0.95f;
+                    _speed *= 0.72f; MaxHealth *= 0.85f; _voicePitch = 0.85f; _hunch = 14f;
                     _tint = Color.Lerp(_tint, new Color(0.72f, 0.72f, 0.7f), 0.6f);
                     break;
             }
-            if (_civ != null && _civ.Female) _voicePitch *= 1.22f;
+            if ((_civ != null && _civ.Female) || (_stock != null && _stock.Female)) _voicePitch *= 1.22f;
             _hunch += _civ != null ? Random.Range(6f, 14f) : 0f;
             _headTilt = Random.Range(-22f, 22f);
             Health = MaxHealth;
@@ -223,6 +255,12 @@ namespace ZombieShooter
             new Color(0.72f, 0.86f, 0.68f), new Color(0.78f, 0.8f, 0.8f), new Color(0.88f, 0.72f, 0.68f), new Color(0.74f, 0.74f, 0.86f),
         };
 
+        // Realistic zombie textures are already gory; only nudge them (neutral, sickly green, bruised blue, ashen).
+        static readonly Color[] StockTints =
+        {
+            Color.white, Color.white, new Color(0.88f, 0.96f, 0.86f), new Color(0.86f, 0.88f, 0.98f), new Color(0.82f, 0.82f, 0.8f),
+        };
+
         // Skin/clothes variations multiplied over the texture: fresh, rotting green, bloody, drowned blue, jaundiced, ashen.
         static readonly Color[] WalkerTints =
         {
@@ -232,6 +270,7 @@ namespace ZombieShooter
 
         void BuildModel()
         {
+            if (_stock != null) { BuildStockModel(); return; }
             bool runner = Kind == ZombieKind.Runner && _civ == null;
             string path = _civ != null ? _civ.Path : runner ? "Zombies/zombie_runner" : WalkerPath;
             _model = Instantiate(Models.Prefab(path), transform).transform;
@@ -321,6 +360,65 @@ namespace ZombieShooter
         }
 
         /// <summary>
+        /// Asset Store humanoid body: the prefab's own Animator/avatar, driven by the shared Humanoid zombie
+        /// clips (Kevin Iglesias + Pxltiger) through Mecanim retargeting. Scaled so the head sits at the
+        /// right height for its age, with the headshot sphere on the avatar's Head bone.
+        /// </summary>
+        void BuildStockModel()
+        {
+            var roster = ZombieRoster.Instance;
+            _model = Instantiate(_stock.Prefab, transform).transform;
+            _model.name = "Model";
+            _model.localPosition = Vector3.zero;
+            _model.localRotation = Quaternion.identity;
+            // Demo prefabs may carry physics parts; the zombie's own colliders handle hits.
+            foreach (var rb in _model.GetComponentsInChildren<Rigidbody>()) Destroy(rb);
+            foreach (var col in _model.GetComponentsInChildren<Collider>()) Destroy(col);
+            // Demo scripts (e.g. City People's random-clip autoplayer) would fight the zombie animation; keep only eye glow.
+            foreach (var mb in _model.GetComponentsInChildren<MonoBehaviour>())
+                if (!mb.GetType().Name.Contains("EyesGlow")) DestroyImmediate(mb);
+
+            var animator = _model.GetComponentInChildren<Animator>();
+            animator.runtimeAnimatorController = null;   // the Playables graph drives it
+            _clips = new Dictionary<string, AnimationClip>();
+            bool run = Kind == ZombieKind.Runner;
+            _move = ZombieRoster.Pick(run ? roster.Run : roster.Walk);
+            _attack = ZombieRoster.Pick(roster.Attack);
+            _hit = ZombieRoster.Pick(roster.Hit);
+            _death = ZombieRoster.Pick(roster.Death);
+            _idle = ZombieRoster.Pick(roster.Idle);
+            _nominalAnimSpeed = run ? 4.0f : 1.1f;
+            _attackDuration = run ? 0.8f : Kind == ZombieKind.Brute ? 1.4f : 1.2f;
+
+            _anim = new ModelAnimator(animator, name);
+            _anim.Play(_idle, 0f);
+            _anim.Evaluate();
+
+            _headBone = animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.Head) : Models.FindDeep(_model, "Head");
+            if (_headBone != null)
+            {
+                // The head bone sits ~0.89 of standing height (base of skull).
+                float h = _headBone.position.y - transform.position.y;
+                if (h > 0.05f) _model.localScale *= 0.89f * BaseHeight * _scale * _stock.Height / h;
+                var hb = new GameObject("Head");
+                hb.transform.SetParent(_headBone, false);
+                float boneScale = Mathf.Max(0.0001f, _headBone.lossyScale.x);
+                hb.transform.localPosition = Vector3.up * (0.09f * _scale * _stock.Height / boneScale);
+                _headCol = hb.AddComponent<SphereCollider>();
+                _headCol.radius = 0.15f * _scale * Mathf.Sqrt(_stock.Height) / boneScale;
+            }
+
+            _renderers = _model.GetComponentsInChildren<Renderer>();
+            foreach (var r in _renderers)
+            {
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+                if (r is SkinnedMeshRenderer smr) smr.updateWhenOffscreen = Display;
+            }
+            _mpb = new MaterialPropertyBlock();
+            ApplyTint(_tint);
+        }
+
+        /// <summary>
         /// The Butcher: glowing red eyes on the head bone and a red aura light, so the silhouette reads from
         /// anywhere in the dark lot.
         /// </summary>
@@ -358,9 +456,13 @@ namespace ZombieShooter
                 var mats = r.sharedMaterials;
                 for (int i = 0; i < mats.Length; i++)
                 {
-                    var baseCol = mats[i] != null && mats[i].HasProperty("baseColorFactor") ? mats[i].GetColor("baseColorFactor") : Color.white;
+                    // glTF materials use baseColorFactor; the Asset Store bodies use Standard's _Color.
+                    string prop = mats[i] != null && mats[i].HasProperty("baseColorFactor") ? "baseColorFactor"
+                                : mats[i] != null && mats[i].HasProperty("_Color") ? "_Color" : null;
+                    if (prop == null) continue;
+                    var baseCol = mats[i].GetColor(prop);
                     r.GetPropertyBlock(_mpb, i);
-                    _mpb.SetColor("baseColorFactor", baseCol * c);
+                    _mpb.SetColor(prop, baseCol * c);
                     r.SetPropertyBlock(_mpb, i);
                 }
             }

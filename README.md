@@ -10,6 +10,22 @@ It uses real assets (all free, see [CREDITS.md](CREDITS.md)):
 - **World:** PBR asphalt and concrete (Poly Haven), wrecked cars, a police car with strobing lights, containers, dumpsters, trash, tyres, chain-link barriers, burning barrels and sodium street lamps.
 - **Rendering:** deferred lighting, soft shadows, a weapon-mounted flashlight (F), bullet-hole and blood decals, and post-processing (ACES grade, bloom, ambient occlusion, vignette, grain).
 
+## Asset Store zombies (optional, recommended)
+
+The most realistic zombie bodies come from 7 free Unity Asset Store packs. The packs aren't committed here, because the Asset Store EULA doesn't allow redistributing them. To install them:
+1. Add the packs to your Unity account. They're listed in [CREDITS.md](CREDITS.md).
+2. Open the project. Go to **Window → Package Manager → My Assets**, and click **Download** on each pack.
+3. Import them, with either:
+   - the menu **Zombie Shooter → Import Asset Store Zombies**, or
+   - this command:
+     ```bash
+     for p in ~/.local/share/unity3d/Asset\ Store-5.x/*/*/*.unitypackage; do Unity -batchmode -quit -projectPath . -importPackage "$p"; done
+     Unity -batchmode -quit -projectPath . -executeMethod ZombieShooter.EditorTools.AssetStoreSetup.Configure
+     ```
+   Either way, the import converts the City People URP materials to Standard and builds `Resources/ZombieRoster.asset`, which lists 17 Humanoid bodies and the shared zombie clips.
+
+Without the packs, the game falls back to the glTF zombies.
+
 ## Run it
 
 1. Open **Unity Hub** (`~/Applications/Unity Hub.AppImage`), sign in, and activate a free **Personal** license

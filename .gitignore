@@ -16,3 +16,17 @@
 .env
 *.log
 .DS_Store
+# Unity Asset Store packs (Standard EULA: not redistributable). Re-import from your Asset Store account:
+#   Package Manager > My Assets > Download, then Zombie Shooter > Import Asset Store Zombies
+/Assets/ZombieMale_AAB/
+/Assets/ZombieMale_AAB.meta
+/Assets/NewPunch/
+/Assets/NewPunch.meta
+/Assets/Female Zombie/
+/Assets/Female Zombie.meta
+/Assets/Zombie/
+/Assets/Zombie.meta
+/Assets/DenysAlmaral/
+/Assets/DenysAlmaral.meta
+/Assets/Kevin Iglesias/
+/Assets/Kevin Iglesias.meta

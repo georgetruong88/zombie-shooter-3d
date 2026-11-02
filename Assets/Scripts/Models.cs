@@ -165,6 +165,8 @@ namespace ZombieShooter
         {
             if (!_graph.IsValid() || !_a.IsValid()) return;
             _a.SetSpeed(Speed);
+            if (_loop && Current != null && Current.length > 0f && !Current.isLooping && _a.GetTime() >= Current.length)
+                _a.SetTime(_a.GetTime() % Current.length);   // clips imported without Loop Time would otherwise freeze
             if (!_loop && Current != null && _a.GetTime() >= Current.length - 0.02f)
             {
                 _a.SetTime(Current.length - 0.02f);

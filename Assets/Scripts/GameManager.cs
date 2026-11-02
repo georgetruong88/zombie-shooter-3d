@@ -153,11 +153,13 @@ namespace ZombieShooter
             var fwd = Vector3.ProjectOnPlane(p.forward, Vector3.up).normalized;
             if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
             var right = Vector3.Cross(Vector3.up, fwd);
-            var front = new Vector3(p.position.x, 0f, p.position.z) + fwd * 7.5f;
+            var front = new Vector3(p.position.x, 0f, p.position.z) + fwd * 9.5f;
             var lineup = new[] { ZombieKind.Walker, ZombieKind.Runner, ZombieKind.Crawler, ZombieKind.Brute };
             for (int k = 0; k < lineup.Length; k++)
             {
-                var z = Zombie.Spawn(lineup[k], front + right * (k - 1.5f) * 2.7f + fwd * (k % 2) * 0.8f, 1, _world, display: true, civilian: -1, age: ZombieAge.Adult);
+                int stockIdx = lineup[k] == ZombieKind.Walker ? 0 : lineup[k] == ZombieKind.Brute ? 1 : lineup[k] == ZombieKind.Runner ? 6 : -1;   // rotting man, shirtless, corpse
+                var z = Zombie.Spawn(lineup[k], front + right * (k - 1.5f) * 3.4f + fwd * (k % 2) * 1.0f, 1, _world, display: true, civilian: -1, age: ZombieAge.Adult,
+                                     stock: ZombieRoster.Instance != null ? stockIdx : -1);
                 z.transform.rotation = Quaternion.LookRotation(-fwd);
                 z.PlayShowcase();
                 Showcase.Add(z);
@@ -173,6 +175,22 @@ namespace ZombieShooter
                 (2, ZombieAge.Adult),   // construction worker
             };
             var row = front - fwd * 2.2f;
+            var roster = ZombieRoster.Instance;
+            if (roster != null)
+            {
+                // Asset Store bodies: woman, elderly woman, boy, girl, policewoman, shirtless man.
+                string[] show = { "WOMAN", "ELDERLY WOMAN", "CHILD (BOY)", "CHILD (GIRL)", "POLICEWOMAN", "SHIRTLESS MAN" };
+                for (int k = 0; k < show.Length; k++)
+                {
+                    int idx = System.Array.FindIndex(roster.Bodies, b => b.Name == show[k]);
+                    if (idx < 0) continue;
+                    var z = Zombie.Spawn(ZombieKind.Walker, row + right * (k - 2.5f) * 2.0f + fwd * (k % 2) * 0.9f, 1, _world, display: true, stock: idx);
+                    z.transform.rotation = Quaternion.LookRotation(-fwd);
+                    z.PlayShowcase();
+                    Showcase.Add(z);
+                }
+                civ = new (int, ZombieAge)[0];
+            }
             for (int k = 0; k < civ.Length; k++)
             {
                 var z = Zombie.Spawn(ZombieKind.Walker, row + right * (k - 2.5f) * 1.35f + fwd * (k % 2) * 0.5f, 1, _world, display: true, civilian: civ[k].body, age: civ[k].age);
