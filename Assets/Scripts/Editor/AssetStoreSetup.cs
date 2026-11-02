@@ -172,6 +172,9 @@ namespace ZombieShooter.EditorTools
             roster.Hit = Clips(kev + "Zombie@Damage01.fbx");
             roster.Death = Clips(kev + "Zombie@Death01_A.fbx", pxl + "Zombie@Z_FallingBack.FBX", pxl + "Zombie@Z_FallingForward.FBX");
             roster.Idle = Clips(kev + "Zombie@Idle01.fbx", pxl + "Zombie@Z_Idle.FBX");
+            const string cpa = "Assets/DenysAlmaral/CityPeople/Animations/";
+            roster.ShambleMale = Clips(cpa + "locom_m_slowWalk_40f.fbx", cpa + "locom_m_basicWalk_30f.fbx");
+            roster.ShambleFemale = Clips(cpa + "locom_f_slowWalk_40f.fbx", cpa + "locom_f_basicWalk_30f.fbx");
 
             EditorUtility.SetDirty(roster);
             AssetDatabase.SaveAssets();

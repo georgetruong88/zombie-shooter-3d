@@ -134,3 +134,9 @@ MonoBehaviour:
   Idle:
   - {fileID: 1942785488916213143, guid: d47b04075336bf94fb3053d613517fc5, type: 3}
   - {fileID: -6257440219318784398, guid: 0d6373858f853604b960cf84b7d3dfbf, type: 3}
+  ShambleMale:
+  - {fileID: 1827226128182048838, guid: 0c6daf1879bef5640b4cf41de422d655, type: 3}
+  - {fileID: 1827226128182048838, guid: 6599ecd64e0c14740acc7d5f8b82f1f5, type: 3}
+  ShambleFemale:
+  - {fileID: 1827226128182048838, guid: 05f0ae7c1293fb64b8b0323ca243c983, type: 3}
+  - {fileID: 1827226128182048838, guid: a9ce97152abb7fc41ae2a29525434851, type: 3}

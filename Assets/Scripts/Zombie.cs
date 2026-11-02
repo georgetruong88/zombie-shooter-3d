@@ -98,6 +98,12 @@ namespace ZombieShooter
         Quaternion _deathStart;
 
         float _speed, _damage, _scale, _attackRange, _nominalAnimSpeed, _attackDuration;
+        Transform _hipsLock;      // root-motion walks (office zombie): hips pinned forward/back so the body doesn't slide and snap
+        Vector3 _hipsRest;
+        Transform _stabHips, _stabSpine, _stabChest;
+        bool _walking;   // locomotion state with hysteresis (no idle/walk flicker near zero speed)   // torso stabiliser: counter-rolls the spine on lurching walks
+        Transform[] _postureBones; // civilian posture bones; their animated pose is restored each frame so the offsets never accumulate
+        Quaternion[] _postureRest;
         float _attackCd, _attackT = -1f, _flinchT, _flashT, _vy, _rise, _deathT, _groanT, _curSpeed, _stepDist;
         bool _hitPending;
         Vector3 _moveDir, _knock, _riseFrom;
@@ -220,6 +226,13 @@ namespace ZombieShooter
 
             BuildModel();
             if (kind == ZombieKind.Boss) BuildBossExtras();
+            if (kind == ZombieKind.Walker || kind == ZombieKind.Brute)
+            {
+                // Shamble at 1.0-1.35x the clip's own pace (faster in later waves), so the stride covers the ground.
+                float rate = Random.Range(1.0f, 1.35f) * (1f + Mathf.Min(w * 0.04f, 0.4f));
+                if (Age == ZombieAge.Old) rate *= 0.75f; else if (Age == ZombieAge.Young) rate *= 1.15f;
+                _speed = Mathf.Clamp(_nominalAnimSpeed * _scale * rate, 0.6f, 2.4f);
+            }
 
             _cc = gameObject.AddComponent<CharacterController>();
             bool low = kind == ZombieKind.Crawler;
@@ -290,20 +303,20 @@ namespace ZombieShooter
                 _hit = _civ.Human ? null : Clip("HitRecieve");
                 _death = Clip(pre + "Death");
                 _idle = Clip(pre + "Idle");
-                _nominalAnimSpeed = run ? 4.0f : 1.4f;
+                _nominalAnimSpeed = ClipSpeed(_move);
                 _attackDuration = run ? 0.7f : 1.0f;
             }
             else if (runner)
             {
                 // Quaternius "Animated Zombie": run / bite / idle (no hit or death clips; death is a procedural topple).
                 _move = Clip("ZombieRun"); _attack = Clip("ZombieBite"); _hit = null; _death = null; _idle = Clip("ZombieIdle");
-                _nominalAnimSpeed = 4.2f;   // m/s the run cycle was authored for (tuned by eye)
+                _nominalAnimSpeed = ClipSpeed(_move);
                 _attackDuration = 0.65f;
             }
             else if (Kind == ZombieKind.Crawler)
             {
                 _move = Clip("Running_Crawl"); _attack = Clip("Bite_ground"); _hit = Clip("Running_Crawl"); _death = Clip("Die2"); _idle = Clip("Crawl");
-                _nominalAnimSpeed = 2.6f;
+                _nominalAnimSpeed = ClipSpeed(_move);
                 _attackDuration = 0.9f;
             }
             else
@@ -311,7 +324,7 @@ namespace ZombieShooter
                 _move = Clip(Kind == ZombieKind.Walker && Random.value < 0.5f ? "Walk2" : "Walk");
                 _attack = Clip(Kind == ZombieKind.Boss || Random.value < 0.25f ? "Headbutt" : "Attack");
                 _hit = Clip("Hit_reaction"); _death = Clip(Random.value < 0.5f ? "Die" : "Die2"); _idle = Clip("Idle");
-                _nominalAnimSpeed = _move != null && _move.name.EndsWith("Walk2") ? 1.5f : 1.0f;
+                _nominalAnimSpeed = ClipSpeed(_move);
                 _attackDuration = Kind == ZombieKind.Walker ? 1.15f : 1.4f;
             }
 
@@ -337,6 +350,23 @@ namespace ZombieShooter
                 if (h > 0.05f) _model.localScale *= BaseHeight * _scale / h;
             }
             if (Kind == ZombieKind.Crawler) _anim.Play(_move, 0f);
+            if (_civ == null && !runner)
+            {
+                _hipsLock = Models.FindExact(_model, "mixamorig:Hips");
+                if (_hipsLock != null) _hipsRest = transform.InverseTransformPoint(_hipsLock.position);
+                if (Kind != ZombieKind.Crawler)
+                {
+                    _stabHips = _hipsLock;
+                    _stabSpine = Models.FindExact(_model, "mixamorig:Spine");
+                    _stabChest = Models.FindExact(_model, "mixamorig:Spine2");
+                }
+            }
+            if (_civ != null)
+            {
+                _postureBones = new[] { _abdomen, _neck, _upperL, _upperR, _lowerL, _lowerR };
+                _postureRest = new Quaternion[_postureBones.Length];
+                for (int i = 0; i < _postureBones.Length; i++) if (_postureBones[i] != null) _postureRest[i] = _postureBones[i].localRotation;
+            }
 
             // Headshot hitbox follows the animated head.
             if (_headBone != null)
@@ -382,12 +412,17 @@ namespace ZombieShooter
             animator.runtimeAnimatorController = null;   // the Playables graph drives it
             _clips = new Dictionary<string, AnimationClip>();
             bool run = Kind == ZombieKind.Runner;
-            _move = ZombieRoster.Pick(run ? roster.Run : roster.Walk);
+            var walks = System.Array.FindAll(roster.Walk, c => ClipSpeed(c) >= 0.5f);   // skip the near-stationary shuffles
+            var shamble = roster.ShambleMale;   // steadiest gait for every body (the female clips swing the hips 12-24 deg)
+            bool steady = !run && shamble != null && shamble.Length > 0 && Random.value < 0.85f;
+            _move = run ? ZombieRoster.Pick(roster.Run)
+                  : steady ? ZombieRoster.Pick(shamble)
+                  : ZombieRoster.Pick(walks.Length > 0 ? walks : roster.Walk);
             _attack = ZombieRoster.Pick(roster.Attack);
             _hit = ZombieRoster.Pick(roster.Hit);
             _death = ZombieRoster.Pick(roster.Death);
             _idle = ZombieRoster.Pick(roster.Idle);
-            _nominalAnimSpeed = run ? 4.0f : 1.1f;
+            _nominalAnimSpeed = ClipSpeed(_move);
             _attackDuration = run ? 0.8f : Kind == ZombieKind.Brute ? 1.4f : 1.2f;
 
             _anim = new ModelAnimator(animator, name);
@@ -395,6 +430,23 @@ namespace ZombieShooter
             _anim.Evaluate();
 
             _headBone = animator.isHuman ? animator.GetBoneTransform(HumanBodyBones.Head) : Models.FindDeep(_model, "Head");
+            if (!steady && !run && animator.isHuman)
+            {
+                _stabHips = animator.GetBoneTransform(HumanBodyBones.Hips);
+                _stabSpine = animator.GetBoneTransform(HumanBodyBones.Spine);
+                _stabChest = animator.GetBoneTransform(HumanBodyBones.Chest) ?? animator.GetBoneTransform(HumanBodyBones.UpperChest);
+            }
+            if (steady && animator.isHuman)
+            {
+                // A calm human walk becomes a zombie shamble: hunched spine, lolling head, arms reaching forward.
+                _abdomen = animator.GetBoneTransform(HumanBodyBones.Spine); _neck = animator.GetBoneTransform(HumanBodyBones.Neck);
+                _upperL = animator.GetBoneTransform(HumanBodyBones.LeftUpperArm); _upperR = animator.GetBoneTransform(HumanBodyBones.RightUpperArm);
+                _lowerL = animator.GetBoneTransform(HumanBodyBones.LeftLowerArm); _lowerR = animator.GetBoneTransform(HumanBodyBones.RightLowerArm);
+                _postureBones = new[] { _abdomen, _neck, _upperL, _upperR, _lowerL, _lowerR };
+                _postureRest = new Quaternion[_postureBones.Length];
+                for (int i = 0; i < _postureBones.Length; i++) if (_postureBones[i] != null) _postureRest[i] = _postureBones[i].localRotation;
+                _hunch = Mathf.Max(_hunch, Random.Range(8f, 16f));
+            }
             if (_headBone != null)
             {
                 // The head bone sits ~0.89 of standing height (base of skull).
@@ -442,6 +494,30 @@ namespace ZombieShooter
             _auraLight.color = new Color(1f, 0.12f, 0.05f);
             _auraLight.range = 9f;
             _auraLight.intensity = 3.5f;
+        }
+
+        /// <summary>
+        /// Ground speed each locomotion clip was authored for (m/s at scale 1), measured with -animcheck from
+        /// the planted foot. Playback speed = ground speed / this, so feet stay planted instead of gliding.
+        /// Root-motion clips (office zombie walks, crawl) were measured from their hip travel.
+        /// </summary>
+        static float ClipSpeed(AnimationClip c)
+        {
+            if (c == null) return 1f;
+            string n = c.name;
+            if (n.Contains("slowWalk")) return 0.55f;         // City People slow walk (steadiest: no bob, ~4 deg roll)
+            if (n.Contains("basicWalk")) return 1.47f;        // City People normal walk
+            if (n.Contains("Walk01")) return 0.85f;           // Kevin Iglesias zombie lurch
+            if (n.Contains("Z_Walk")) return 0.22f;           // Pxltiger shuffles
+            if (n.Contains("Z_Run")) return 3.5f;             // Pxltiger run
+            if (n.Contains("ZombieRun")) return 3.3f;         // Quaternius runner
+            if (n.Contains("Running_Crawl")) return 2.45f;
+            if (n.EndsWith("Walk2")) return 0.6f;             // office zombie, Mixamo (root motion)
+            if (n.EndsWith("Armature|Walk")) return 0.37f;
+            if (n.Contains("Female_Walk")) return 1.6f;
+            if (n.Contains("Walk")) return 1.1f;              // Quaternius civilian walk
+            if (n.Contains("Run")) return 3.5f;
+            return 1f;
         }
 
         AnimationClip Clip(string n) => _clips.TryGetValue(n, out var c) ? c : null;
@@ -536,6 +612,8 @@ namespace ZombieShooter
         void Update()
         {
             float dt = Time.deltaTime;
+            if (_postureBones != null)
+                for (int i = 0; i < _postureBones.Length; i++) if (_postureBones[i] != null) _postureBones[i].localRotation = _postureRest[i];
             _anim.Update(dt);
             if (_flashT > 0f) { _flashT -= dt; if (_flashT <= 0f) ApplyTint(_tint); }
             if (_auraLight != null && !IsDead) _auraLight.intensity = (Enraged ? 6f : 3.5f) * (0.85f + 0.15f * Mathf.Sin(Time.time * 3f));
@@ -620,9 +698,11 @@ namespace ZombieShooter
             // --- Locomotion animation, cycle speed matched to ground speed (no foot sliding) ---
             if (_attackT < 0f && _flinchT <= 0f)
             {
-                bool moving = _curSpeed > 0.15f;
+                // Hysteresis: start walking above 0.25 m/s, stop below 0.1, so a blocked zombie doesn't flicker idle<->walk.
+                if (_walking ? _curSpeed < 0.1f : _curSpeed > 0.25f) _walking = !_walking;
+                bool moving = _walking;
                 _anim.Play(moving || Kind == ZombieKind.Crawler ? _move : _idle, 0.25f);
-                _anim.Speed = moving ? Mathf.Clamp(_curSpeed / (_nominalAnimSpeed * _scale), 0.4f, 2.2f) : (Kind == ZombieKind.Crawler ? 0.2f : 1f);
+                _anim.Speed = moving ? Mathf.Clamp(_curSpeed / (_nominalAnimSpeed * _scale), 0.3f, 3f) : (Kind == ZombieKind.Crawler ? 0.2f : 1f);
             }
 
             // --- Move ---
@@ -668,7 +748,25 @@ namespace ZombieShooter
         /// </summary>
         void LateUpdate()
         {
-            if (_civ == null || _upperL == null) return;
+            if (_hipsLock != null && !IsDead)
+            {
+                var lp = transform.InverseTransformPoint(_hipsLock.position);
+                lp.x = _hipsRest.x;   // drop the clip's forward travel and sideways drift
+                lp.z = _hipsRest.z;
+                if (_attackT < 0f) lp.y = _hipsRest.y + (lp.y - _hipsRest.y) * 0.5f;   // halve the walk's bounce
+                _hipsLock.position = transform.TransformPoint(lp);
+            }
+            if (_stabSpine != null && _stabHips != null && _stabChest != null && !IsDead && _attackT < 0f)
+            {
+                // Side-to-side lean of the hips->chest line in the zombie's own frame; rotate the spine back by 75%.
+                var v = transform.InverseTransformDirection(_stabChest.position - _stabHips.position);
+                float roll = Mathf.Atan2(v.x, v.y) * Mathf.Rad2Deg;
+                _stabSpine.rotation = Quaternion.AngleAxis(roll * 0.75f, transform.forward) * _stabSpine.rotation;
+            }
+            if (_postureBones == null || _upperL == null) return;
+            // Remember the animated pose; Update restores it before the next animation pass, so bones the clip
+            // doesn't key (or frames where the animator is culled) can't pile up rotations (the "rolling torso" bug).
+            for (int i = 0; i < _postureBones.Length; i++) if (_postureBones[i] != null) _postureRest[i] = _postureBones[i].localRotation;
             bool free = !IsDead && _attackT < 0f && _flinchT <= 0f;
             _poseWeight = Mathf.MoveTowards(_poseWeight, free ? 1f : 0f, Time.deltaTime * 4f);
             if (_poseWeight <= 0.001f) return;
@@ -743,6 +841,28 @@ namespace ZombieShooter
         }
 
         /// <summary>Bestiary pose: loop a characterful clip in place.</summary>
+        /// <summary>Diagnostics: loop the locomotion clip in place at the zombie's own ground speed.</summary>
+        public void DebugPlayMove()
+        {
+            _anim.Play(_move, 0f);
+            _anim.Speed = 1f;   // native clip speed: animcheck measures the clip's own ground speed
+        }
+
+        /// <summary>Diagnostics: hips, feet and chest bones (Humanoid avatar or by name for glTF rigs).</summary>
+        public Transform[] DebugBones()
+        {
+            var animator = _model.GetComponentInChildren<Animator>();
+            if (animator != null && animator.isHuman)
+                return new[] { animator.GetBoneTransform(HumanBodyBones.Hips), animator.GetBoneTransform(HumanBodyBones.LeftFoot),
+                               animator.GetBoneTransform(HumanBodyBones.RightFoot), animator.GetBoneTransform(HumanBodyBones.Chest) ?? animator.GetBoneTransform(HumanBodyBones.Spine) };
+            Transform F(params string[] names) { foreach (var n in names) { var t = Models.FindExact(_model, n); if (t != null) return t; } return null; }
+            return new[] { F("mixamorig:Hips", "Hips", "Root"), F("mixamorig:LeftFoot", "LeftFoot", "Foot.L"),
+                           F("mixamorig:RightFoot", "RightFoot", "Foot.R"), F("mixamorig:Spine2", "Spine2", "Chest", "Torso", "Body", "Abdomen") };
+        }
+
+        public string DebugName => (_stock != null ? "stock:" + _stock.Name : _civ != null ? "civ:" + _civ.Path : Kind + ":" + (_model != null ? "glTF" : "?"))
+                                   + " move=" + (_move != null ? _move.name : "-");
+
         public void PlayShowcase()
         {
             if (Kind == ZombieKind.Boss && _clips.TryGetValue("Scream", out var scream)) _anim.Play(scream, 0.2f);

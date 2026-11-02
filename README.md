@@ -52,6 +52,8 @@ Last verified on 2026-11-02 in Xvfb with llvmpipe at 640×360, running 55–90 F
 - **Active run, 120 s:** reached wave 4 with 33 kills and the shotgun unlocked at wave 3.
 - **Passive run, 60 s:** all 8 wave-1 zombies walked about 39 m through cover to the player and hit for melee damage.
 
+Use `-animcheck` to measure each body's walk cycle (feet height, hip bob, hip drift, torso roll, the clip's own ground speed) and log it.
+
 Player flags: `-smoketest`, `-smoketime N`, `-god`, `-lowgfx` (forward rendering, no shadows/AO), `-passive`, `-gunshowcase` (cycles view models for screenshots).
 
 On the real Iris Xe GPU at full quality, a 45 s bot run at 1280×720 held 58–60 FPS (2026-11-03).

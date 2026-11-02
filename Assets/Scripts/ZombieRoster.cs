@@ -23,6 +23,8 @@ namespace ZombieShooter
         public Body[] Bodies = new Body[0];
         public AnimationClip[] Walk = new AnimationClip[0], Run = new AnimationClip[0], Attack = new AnimationClip[0],
                                Hit = new AnimationClip[0], Death = new AnimationClip[0], Idle = new AnimationClip[0];
+        /// <summary>Steady human slow walks (City People); zombified in code with a hunch and reaching arms.</summary>
+        public AnimationClip[] ShambleMale = new AnimationClip[0], ShambleFemale = new AnimationClip[0];
 
         static ZombieRoster _instance;
         static bool _loaded;

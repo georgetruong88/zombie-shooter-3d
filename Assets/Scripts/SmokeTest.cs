@@ -17,7 +17,8 @@ namespace ZombieShooter
         GameManager _gm;
         bool _passive;
         bool _showcase;
-        bool _bestiary;  // -bestiary: open the bestiary lineup, no game  // -gunshowcase: hold each gun up for screenshots   // -passive: never fire, so zombies reach and attack the player
+        bool _bestiary;
+        bool _animCheck; // -animcheck: measure walk-cycle float/hop/roll for every body type  // -bestiary: open the bestiary lineup, no game  // -gunshowcase: hold each gun up for screenshots   // -passive: never fire, so zombies reach and attack the player
         float _t, _nextLog, _duration = 90f, _fpsAccum;
         int _frames;
 
@@ -35,6 +36,7 @@ namespace ZombieShooter
             s._passive = System.Array.IndexOf(args, "-passive") >= 0;
             s._showcase = System.Array.IndexOf(args, "-gunshowcase") >= 0;
             s._bestiary = System.Array.IndexOf(args, "-bestiary") >= 0;
+            s._animCheck = System.Array.IndexOf(args, "-animcheck") >= 0;
             gm.Player.God = System.Array.IndexOf(args, "-god") >= 0;
             if (System.Array.IndexOf(args, "-lowgfx") >= 0)
             {
@@ -48,8 +50,95 @@ namespace ZombieShooter
 
         void Start()
         {
-            if (_bestiary) _gm.EnterBestiary();
+            if (_animCheck) StartCoroutine(AnimCheck());
+            else if (_bestiary) _gm.EnterBestiary();
             else _gm.StartGame();
+        }
+
+        /// <summary>
+        /// Spawns every body type walking in place far from the camera and samples bones after animation
+        /// each frame for 4 s. Per zombie it logs (in metres / degrees, normalised by zombie scale):
+        ///   feetMin  lowest foot height above the root (should hug ~0.05-0.12; higher = floating, &lt;0 = sinking)
+        ///   hipsBob  vertical range of the hips (big = hopping)
+        ///   hipsXZ   horizontal drift range of the hips (in-place clips &lt;0.2; large = slide-and-snap)
+        ///   roll     side-to-side range of the hips->chest line (big = rolling upper body)
+        /// </summary>
+        System.Collections.IEnumerator AnimCheck()
+        {
+            var list = new System.Collections.Generic.List<Zombie>();
+            var root = _gm.WorldRoot;
+            var origin = new Vector3(-30f, 0f, 30f);
+            int n = 0;
+            void Add(Zombie z) { z.DebugPlayMove(); list.Add(z); n++; }
+            var roster = ZombieRoster.Instance;
+            if (roster != null)
+                for (int i = 0; i < roster.Bodies.Length; i++)
+                    foreach (var k in new[] { ZombieKind.Walker, ZombieKind.Walker, ZombieKind.Runner })
+                        Add(Zombie.Spawn(k, origin + new Vector3((n % 10) * 3f, 0, (n / 10) * 3f), 1, root, true, civilian: -1, age: ZombieAge.Adult, stock: i));
+            for (int c = 0; c < Zombie.Civilians.Length; c++)
+                Add(Zombie.Spawn(ZombieKind.Walker, origin + new Vector3((n % 10) * 3f, 0, (n / 10) * 3f), 1, root, true, civilian: c, age: ZombieAge.Adult, stock: -1));
+            foreach (var k in new[] { ZombieKind.Walker, ZombieKind.Walker, ZombieKind.Runner, ZombieKind.Crawler, ZombieKind.Brute, ZombieKind.Boss })
+                Add(Zombie.Spawn(k, origin + new Vector3((n % 10) * 3f, 0, (n / 10) * 3f), 1, root, true, civilian: -1, age: ZombieAge.Adult, stock: -1));
+
+            int count = list.Count;
+            var feetMin = new float[count]; var feetMax = new float[count];
+            var hipsMin = new float[count]; var hipsMax = new float[count];
+            var xzMin = new Vector2[count]; var xzMax = new Vector2[count];
+            var rollMin = new float[count]; var rollMax = new float[count];
+            var prevFoot = new Vector3[count]; var prevWhich = new int[count];
+            var stance = new System.Collections.Generic.List<float>[count];
+            for (int i = 0; i < count; i++) stance[i] = new System.Collections.Generic.List<float>();
+            for (int i = 0; i < count; i++)
+            {
+                feetMin[i] = hipsMin[i] = rollMin[i] = float.MaxValue; feetMax[i] = hipsMax[i] = rollMax[i] = float.MinValue;
+                xzMin[i] = Vector2.one * float.MaxValue; xzMax[i] = Vector2.one * float.MinValue;
+            }
+            yield return new WaitForSeconds(0.5f);
+            float t0 = Time.time;
+            while (Time.time - t0 < 4f)
+            {
+                yield return new WaitForEndOfFrame();
+                for (int i = 0; i < count; i++)
+                {
+                    var z = list[i];
+                    var b = z.DebugBones();
+                    if (b[0] == null) continue;
+                    float s = z.transform.localScale.x;
+                    var tr = z.transform;
+                    var hips = tr.InverseTransformPoint(b[0].position);   // local space already divides by scale
+                    float fl = b[1] != null ? tr.InverseTransformPoint(b[1].position).y : 0f;
+                    float fr = b[2] != null ? tr.InverseTransformPoint(b[2].position).y : 0f;
+                    float foot = Mathf.Min(fl, fr);
+                    // Stance-foot ground speed: the planted (lowest) foot slides backward at the clip's walk speed.
+                    var lowBone = fl <= fr ? b[1] : b[2];
+                    int which = fl <= fr ? 1 : 2;
+                    if (lowBone != null)
+                    {
+                        var lp = tr.InverseTransformPoint(lowBone.position);
+                        if (which == prevWhich[i] && Time.deltaTime > 0f && foot < feetMin[i] + 0.04f)
+                            stance[i].Add(-(lp.z - prevFoot[i].z) / Time.deltaTime);
+                        prevFoot[i] = lp; prevWhich[i] = which;
+                    }
+                    feetMin[i] = Mathf.Min(feetMin[i], foot); feetMax[i] = Mathf.Max(feetMax[i], foot);
+                    hipsMin[i] = Mathf.Min(hipsMin[i], hips.y); hipsMax[i] = Mathf.Max(hipsMax[i], hips.y);
+                    xzMin[i] = Vector2.Min(xzMin[i], new Vector2(hips.x, hips.z)); xzMax[i] = Vector2.Max(xzMax[i], new Vector2(hips.x, hips.z));
+                    if (b[3] != null)
+                    {
+                        var v = tr.InverseTransformDirection(b[3].position - b[0].position);
+                        float roll = Mathf.Atan2(v.x, v.y) * Mathf.Rad2Deg;
+                        rollMin[i] = Mathf.Min(rollMin[i], roll); rollMax[i] = Mathf.Max(rollMax[i], roll);
+                    }
+                }
+            }
+            for (int i = 0; i < count; i++)
+            {
+                var d = xzMax[i] - xzMin[i];
+                stance[i].Sort();
+                float strideSpeed = stance[i].Count > 4 ? stance[i][stance[i].Count / 2] : float.NaN;
+                Debug.Log($"[Anim] {list[i].Kind,-7} {list[i].DebugName,-60} feetMin={feetMin[i]:0.00} hipsBob={hipsMax[i] - hipsMin[i]:0.00} hipsXZ={Mathf.Max(d.x, d.y):0.00} roll={rollMax[i] - rollMin[i]:0} clipSpeed={strideSpeed:0.00}");
+            }
+            Debug.Log("[Smoke] DONE animcheck");
+            Application.Quit();
         }
 
         void Update()
@@ -58,7 +147,7 @@ namespace ZombieShooter
             _t += dt;
             _frames++;
             _fpsAccum += dt;
-            if (!_bestiary) Bot();
+            if (!_bestiary && !_animCheck) Bot();
 
             if (_t >= _nextLog)
             {
