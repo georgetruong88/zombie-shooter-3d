@@ -259,7 +259,7 @@ namespace ZombieShooter
             string controls =
                 "WASD  move        SHIFT  sprint        SPACE  jump\n" +
                 "MOUSE  aim / shoot        R  reload        1 2 3 / WHEEL  switch weapon\n" +
-                "F  flashlight        ESC  pause        Headshots deal double damage";
+                "F  flashlight        M  music        ESC  pause        Headshots deal double damage";
             Text(new Rect(0, H * 0.52f, W, S(120)), controls, 22, new Color(1, 1, 1, 0.85f), TextAnchor.MiddleCenter, false);
             Text(new Rect(0, H * 0.72f, W, S(50)), "CLICK TO START", 38, new Color(1f, 0.85f, 0.4f, pulse));
             Text(new Rect(0, H * 0.72f + S(46), W, S(30)), "B  —  BESTIARY (see every zombie, including the boss)", 20, new Color(1, 1, 1, 0.75f));
@@ -294,7 +294,7 @@ namespace ZombieShooter
             Fill(new Rect(0, 0, W, H), new Color(0, 0, 0, 0.6f));
             Text(new Rect(0, H * 0.32f, W, S(90)), "PAUSED", 80, Color.white);
             Text(new Rect(0, H * 0.32f + S(100), W, S(40)), "MOUSE SENSITIVITY  " + PlayerController.Sensitivity.ToString("0.00") + "   ( - / + )", 24, new Color(1, 1, 1, 0.8f));
-            Text(new Rect(0, H * 0.32f + S(150), W, S(40)), "CLICK OR ESC TO RESUME     Q TO QUIT", 24, new Color(1f, 0.85f, 0.4f));
+            Text(new Rect(0, H * 0.32f + S(150), W, S(40)), "CLICK OR ESC TO RESUME     M MUSIC ON/OFF     Q TO QUIT", 24, new Color(1f, 0.85f, 0.4f));
         }
 
         void DrawGameOver(GameManager gm, float W, float H)

@@ -1,4 +1,5 @@
 using UnityEditor;
+using UnityEngine;
 
 namespace ZombieShooter.EditorTools
 {
@@ -11,6 +12,18 @@ namespace ZombieShooter.EditorTools
     /// </summary>
     public class AssetImportRules : AssetPostprocessor
     {
+        /// <summary>Music is long (up to 5+ min): stream it from disk instead of decompressing into RAM.</summary>
+        void OnPreprocessAudio()
+        {
+            if (!assetPath.StartsWith("Assets/Resources/Music/")) return;
+            var ai = (AudioImporter)assetImporter;
+            var s = ai.defaultSampleSettings;
+            s.loadType = AudioClipLoadType.Streaming;
+            s.compressionFormat = AudioCompressionFormat.Vorbis;
+            s.quality = 0.6f;
+            ai.defaultSampleSettings = s;
+        }
+
         void OnPreprocessTexture()
         {
             if (!assetPath.StartsWith("Assets/Textures/")) return;

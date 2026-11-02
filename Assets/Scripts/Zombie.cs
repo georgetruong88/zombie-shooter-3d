@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.AI;
 
 namespace ZombieShooter
 {
@@ -101,7 +102,10 @@ namespace ZombieShooter
         Transform _hipsLock;      // root-motion walks (office zombie): hips pinned forward/back so the body doesn't slide and snap
         Vector3 _hipsRest;
         Transform _stabHips, _stabSpine, _stabChest;
-        bool _walking;   // locomotion state with hysteresis (no idle/walk flicker near zero speed)   // torso stabiliser: counter-rolls the spine on lurching walks
+        bool _walking;
+        NavMeshPath _path;        // route to the player around cover (recomputed every ~0.5 s)
+        int _corner = -1;
+        float _repathT;   // locomotion state with hysteresis (no idle/walk flicker near zero speed)   // torso stabiliser: counter-rolls the spine on lurching walks
         Transform[] _postureBones; // civilian posture bones; their animated pose is restored each frame so the offsets never accumulate
         Quaternion[] _postureRest;
         float _attackCd, _attackT = -1f, _flinchT, _flashT, _vy, _rise, _deathT, _groanT, _curSpeed, _stepDist;
@@ -631,7 +635,11 @@ namespace ZombieShooter
             Vector3 to = player.transform.position - transform.position;
             to.y = 0f;
             float dist = to.magnitude;
-            Vector3 desired = dist > 0.01f ? to / dist : transform.forward;
+            // Head for the next corner of the NavMesh path (falls back to a straight line if there's no path).
+            var waypoint = NextWaypoint(player.transform.position, dt);
+            Vector3 toWp = waypoint - transform.position;
+            toWp.y = 0f;
+            Vector3 desired = toWp.sqrMagnitude > 0.0001f ? toWp.normalized : (dist > 0.01f ? to / dist : transform.forward);
 
             // Obstacle avoidance: if something solid (not a zombie / the player) is ahead, slide along it.
             var chest = transform.position + Vector3.up * (Kind == ZombieKind.Crawler ? 0.35f : 0.7f) * _scale;
@@ -795,6 +803,37 @@ namespace ZombieShooter
             }
         }
 
+        /// <summary>
+        /// Path following: recompute a NavMesh path to the player every 0.4-0.7 s (staggered per zombie) and
+        /// return the next corner, advancing as corners are reached. Close to the player, go straight at them.
+        /// </summary>
+        Vector3 NextWaypoint(Vector3 target, float dt)
+        {
+            var flat = target - transform.position; flat.y = 0f;
+            if (flat.sqrMagnitude < 4f * 4f) { _corner = -1; return target; }
+            _repathT -= dt;
+            if (_repathT <= 0f)
+            {
+                _repathT = Random.Range(0.4f, 0.7f);
+                _path ??= new NavMeshPath();
+                _corner = -1;
+                if (NavMesh.SamplePosition(transform.position, out var from, 2.5f, NavMesh.AllAreas)
+                    && NavMesh.SamplePosition(target, out var to, 3f, NavMesh.AllAreas)
+                    && NavMesh.CalculatePath(from.position, to.position, NavMesh.AllAreas, _path)
+                    && _path.status != NavMeshPathStatus.PathInvalid && _path.corners.Length > 1)
+                    _corner = 1;
+            }
+            if (_corner < 0) return target;
+            var corners = _path.corners;
+            while (_corner < corners.Length - 1)
+            {
+                var d = corners[_corner] - transform.position; d.y = 0f;
+                if (d.sqrMagnitude > 0.9f * 0.9f) break;
+                _corner++;
+            }
+            return corners[Mathf.Min(_corner, corners.Length - 1)];
+        }
+
         /// <summary>Distance-based low-pass: close zombies are crisp, far ones muffled (air absorption).</summary>
         void UpdateAudioFilter()
         {
@@ -859,6 +898,9 @@ namespace ZombieShooter
             return new[] { F("mixamorig:Hips", "Hips", "Root"), F("mixamorig:LeftFoot", "LeftFoot", "Foot.L"),
                            F("mixamorig:RightFoot", "RightFoot", "Foot.R"), F("mixamorig:Spine2", "Spine2", "Chest", "Torso", "Body", "Abdomen") };
         }
+
+        /// <summary>Diagnostics: one-line state dump (used by the smoke test to find stuck zombies).</summary>
+        public string DebugState => $"{Label} pos={transform.position:F1} speed={_speed:0.00} cur={_curSpeed:0.00} rise={_rise:0.0} cc={(_cc != null && _cc.enabled)} grounded={(_cc != null && _cc.enabled && _cc.isGrounded)} attackT={_attackT:0.0} flinch={_flinchT:0.0} moveDir={_moveDir:F2} walking={_walking}";
 
         public string DebugName => (_stock != null ? "stock:" + _stock.Name : _civ != null ? "civ:" + _civ.Path : Kind + ":" + (_model != null ? "glTF" : "?"))
                                    + " move=" + (_move != null ? _move.name : "-");

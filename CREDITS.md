@@ -32,6 +32,19 @@ CC-BY and OGA-BY assets **require** this attribution.
 | City People FREE Samples | Denys Almaral | Turned civilians: men, women, policewoman, doctor, worker, elderly woman, two children |
 | Zombie Monster Animations FREE | Kevin Iglesias | Humanoid zombie walk/attack/damage/death/idle (retargeted onto every body) |
 
+## Music (all CC0 / public domain, via OpenGameArt)
+
+| In game | Track | Author | Source |
+|---|---|---|---|
+| Title / bestiary | Tragic ambient main menu | HaelDB | https://opengameart.org/content/tragic-ambient-main-menu |
+| Wave (calm) | Post Apocalyptic Wastelands [Loop Ready] | Juhani Junkala (SubspaceAudio) | https://opengameart.org/content/horror-atmosphere |
+| Horde close | Zombies' March | yd | https://opengameart.org/content/zombies-march |
+| The Butcher | Boss Battle #2 [Symphonic Metal] (loop) | nene | https://opengameart.org/content/boss-battle-2-symphonic-metal |
+| Between waves | Last Fight – Dead Z. Pandemic (loop) | TAD | https://opengameart.org/content/last-fight-dead-z-pandemic |
+| Game over | The End of Pandemic (piano) | TAD | https://opengameart.org/content/the-end-dead-z-pandemic |
+
+`tools/build_music.sh` converts them to loudness-normalised Ogg files in `Assets/Resources/Music/`.
+
 ## Textures
 
 | Asset | Author | License | Source |

@@ -51,6 +51,7 @@ namespace ZombieShooter
 
             Sfx.Init();
             Hud = gameObject.AddComponent<Hud>();
+            gameObject.AddComponent<Music>();   // adaptive CC0 soundtrack (M toggles)
             LowGraphics = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-lowgfx") >= 0;
             ConfigureQuality();
 
@@ -114,6 +115,8 @@ namespace ZombieShooter
         {
             _world = new GameObject("World").transform;
             _spawns = Arena.Build(_world);
+            Physics.SyncTransforms();
+            Arena.BakeNavMesh();
 
             var p = new GameObject("Player");
             p.transform.SetParent(_world);

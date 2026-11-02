@@ -162,6 +162,7 @@ namespace ZombieShooter
 
             if (_t >= _duration || _gm.State == GameManager.GameState.GameOver && _t > 5f && !_gm.Player.God)
             {
+                foreach (var zz in Zombie.Alive) Debug.Log("[Smoke] alive: " + zz.DebugState);
                 Debug.Log($"[Smoke] DONE wave={_gm.Wave} kills={_gm.Kills} headshots={_gm.Headshots} score={_gm.Score} state={_gm.State}");
                 Application.Quit();
             }

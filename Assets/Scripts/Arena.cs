@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.AI;
 
 namespace ZombieShooter
 {
@@ -16,6 +17,28 @@ namespace ZombieShooter
         public static readonly Color FogColor = new Color(0.045f, 0.05f, 0.065f);
 
         static readonly List<Light> Lamps = new List<Light>();
+        static NavMeshDataInstance _nav;
+
+        /// <summary>
+        /// Bakes a NavMesh over the arena from its colliders (ground, walls, cars, containers, props) so zombies
+        /// can path around cover instead of getting trapped in corners. Call after the props exist and before
+        /// any dynamic colliders (player, zombies) are spawned.
+        /// </summary>
+        public static void BakeNavMesh()
+        {
+            if (_nav.valid) NavMesh.RemoveNavMeshData(_nav);
+            var bounds = new Bounds(Vector3.zero, new Vector3(Half * 2f + 10f, 20f, Half * 2f + 10f));
+            var sources = new List<NavMeshBuildSource>();
+            NavMeshBuilder.CollectSources(bounds, ~0, NavMeshCollectGeometry.PhysicsColliders, 0, new List<NavMeshBuildMarkup>(), sources);
+            var settings = NavMesh.GetSettingsByID(0);
+            settings.agentRadius = 0.45f;
+            settings.agentHeight = 1.8f;
+            settings.agentClimb = 0.4f;
+            settings.agentSlope = 45f;
+            var data = NavMeshBuilder.BuildNavMeshData(settings, sources, bounds, Vector3.zero, Quaternion.identity);
+            _nav = NavMesh.AddNavMeshData(data);
+            Debug.Log($"[Arena] NavMesh baked from {sources.Count} sources, valid={_nav.valid}");
+        }
 
         /// <summary>Street lamps stutter (dim/flash) for a few seconds, e.g. when the Butcher rises.</summary>
         public static void FlickerLamps(float seconds)
