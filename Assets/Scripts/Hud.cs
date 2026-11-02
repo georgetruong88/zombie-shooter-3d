@@ -282,8 +282,10 @@ namespace ZombieShooter
                 float x = sp.x, y = H - sp.y;
                 bool boss = z.Kind == ZombieKind.Boss;
                 var col = boss ? new Color(1f, 0.25f, 0.15f) : Color.white;
-                Text(new Rect(x - S(160), y - S(56), S(320), S(32)), Zombie.NameOf(z.Kind), boss ? 30 : 22, col);
-                Text(new Rect(x - S(180), y - S(28), S(360), S(26)), Zombie.DescriptionOf(z.Kind), 15, new Color(1, 1, 1, 0.75f), TextAnchor.MiddleCenter, false);
+                bool civilianRow = z.Kind == ZombieKind.Walker && z.Label.Contains("·") && !z.Label.Contains("OFFICE");
+                string name = civilianRow ? z.Label.Substring(z.Label.IndexOf('·') + 1).Trim() : Zombie.NameOf(z.Kind);
+                Text(new Rect(x - S(160), y - S(50), S(320), S(28)), name, boss ? 30 : civilianRow ? 16 : 22, col);
+                Text(new Rect(x - S(180), y - S(26), S(360), S(24)), civilianRow ? z.Description : Zombie.DescriptionOf(z.Kind), civilianRow ? 12 : 15, new Color(1, 1, 1, 0.75f), TextAnchor.MiddleCenter, false);
             }
         }
 

@@ -157,7 +157,25 @@ namespace ZombieShooter
             var lineup = new[] { ZombieKind.Walker, ZombieKind.Runner, ZombieKind.Crawler, ZombieKind.Brute };
             for (int k = 0; k < lineup.Length; k++)
             {
-                var z = Zombie.Spawn(lineup[k], front + right * (k - 1.5f) * 2.7f + fwd * (k % 2) * 0.8f, 1, _world, display: true);
+                var z = Zombie.Spawn(lineup[k], front + right * (k - 1.5f) * 2.7f + fwd * (k % 2) * 0.8f, 1, _world, display: true, civilian: -1, age: ZombieAge.Adult);
+                z.transform.rotation = Quaternion.LookRotation(-fwd);
+                z.PlayShowcase();
+                Showcase.Add(z);
+            }
+            // Front row: turned civilians across genders and ages.
+            var civ = new (int body, ZombieAge age)[]
+            {
+                (4, ZombieAge.Adult),   // woman in dress
+                (0, ZombieAge.Old),     // elderly man (businessman)
+                (3, ZombieAge.Young),   // teen boy (hoodie)
+                (8, ZombieAge.Old),     // elderly woman (red dress)
+                (5, ZombieAge.Young),   // teen girl
+                (2, ZombieAge.Adult),   // construction worker
+            };
+            var row = front - fwd * 2.2f;
+            for (int k = 0; k < civ.Length; k++)
+            {
+                var z = Zombie.Spawn(ZombieKind.Walker, row + right * (k - 2.5f) * 1.35f + fwd * (k % 2) * 0.5f, 1, _world, display: true, civilian: civ[k].body, age: civ[k].age);
                 z.transform.rotation = Quaternion.LookRotation(-fwd);
                 z.PlayShowcase();
                 Showcase.Add(z);
@@ -166,7 +184,7 @@ namespace ZombieShooter
             boss.transform.rotation = Quaternion.LookRotation(-fwd);
             boss.PlayShowcase();
             Showcase.Add(boss);
-            _bestiaryLook = front + fwd * 2f + Vector3.up * 1.6f;
+            _bestiaryLook = front + fwd * 1f + Vector3.up * 1.4f;
         }
 
         void ExitBestiary()

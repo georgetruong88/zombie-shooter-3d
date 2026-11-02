@@ -8,6 +8,8 @@ CC-BY and OGA-BY assets **require** this attribution.
 | Asset | Author | License | Source |
 |---|---|---|---|
 | Zombie (walker / crawler / brute / The Butcher) | bachosoftdesign | CC-BY 3.0 | https://poly.pizza/m/xqEzosAVYX |
+| Business Man, Casual Character, Worker (m), Hoodie Character, Animated Woman ×2, Woman Casual, Woman in Dress (turned civilians) | Quaternius | Public Domain (CC0) | https://poly.pizza/u/Quaternius |
+| Worker (f, turned civilian) | Quaternius | CC-BY 3.0 | https://poly.pizza/m/E8079Ahx7k |
 | Animated Zombie (runner) | Quaternius | CC-BY 3.0 | https://poly.pizza/m/jkrEvQZb8J |
 | Fps Rig (arms + Glock 19, pistol view) | J-Toastie | CC-BY 3.0 | https://poly.pizza/m/uxko5LkGia |
 | Fps Rig AKM (arms, rifle and shotgun view) | J-Toastie | CC-BY 3.0 | https://poly.pizza/m/U6l6wjxFhC |

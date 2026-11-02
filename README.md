@@ -3,6 +3,7 @@
 First-person wave-survival zombie shooter set in a foggy parking lot at night. The scene is assembled from C# at runtime.
 It uses real assets (all free, see [CREDITS.md](CREDITS.md)):
 
+- **Zombie variety:** walkers are 70% turned civilians: men and women (businessman, construction workers, casual, dresses), with teen variants (smaller, quicker, higher voices) and elderly variants (stooped, slow, ashen, deeper voices). A procedural posture (hunch, lolling head, reaching arms) turns their human walk cycles into a shamble. Some runners are sprinting teens. Press B on the title screen for the bestiary.
 - **Zombies:** rigged, animated models (walk, run, attack, headbutt, flinch, two deaths, boss scream), driven by a Playables cross-fader. Walk and run speed is matched to movement so feet don't slide. The headshot hitbox follows the animated head bone.
 - **Guns:** first-person gloved arms with idle, shoot and reload animations, holding a Glock, Mossberg 590A1 and AKM. Spent brass and shotgun shells eject with physics and tinkle when they land.
 - **Recorded sound:** real 1911, Benelli Nova and AK-47 shots, layered close-mic plus distant echo. Also reloads, dry-fire, flesh and bone impacts, surface ricochets, zombie moans/attacks/deaths, monster roars, concrete footsteps, pain cries, panic breathing at low HP, and a cricket and crow night ambience. A city reverb zone covers the arena, and distant zombies are muffled by a low-pass filter.

@@ -4,6 +4,7 @@ using UnityEngine;
 namespace ZombieShooter
 {
     public enum ZombieKind { Walker, Runner, Crawler, Brute, Boss }
+    public enum ZombieAge { Adult, Young, Old }
 
     /// <summary>
     /// A rigged, animated zombie (glTF models in Resources/Models/Zombies). Rises out of the ground,
@@ -12,7 +13,9 @@ namespace ZombieShooter
     /// Body hits use the CharacterController capsule; headshots use a sphere glued to the head bone.
     ///
     /// Bodies: the office-worker zombie (walker, crawler, brute, boss - with tints and two walk styles),
-    /// the slim Quaternius runner, and "The Butcher" boss (a giant crimson walker with glowing eyes and a red aura).
+    /// the slim Quaternius runner, nine turned civilians (men and women: businessman, workers, casual, dresses,
+    /// a hoodie teen) in teen / adult / elderly variants with a procedural zombie posture, and
+    /// "The Butcher" boss (a giant crimson walker with glowing eyes and a red aura).
     /// </summary>
     public class Zombie : MonoBehaviour
     {
@@ -25,6 +28,37 @@ namespace ZombieShooter
         /// <summary>Bestiary/showcase zombie: animates in place, no AI, not counted as alive.</summary>
         public bool Display { get; private set; }
         public bool Enraged { get; private set; }
+        public ZombieAge Age { get; private set; }
+        /// <summary>HUD/bestiary label, e.g. "WALKER · ELDERLY WOMAN".</summary>
+        public string Label { get; private set; }
+        public string Description => Age == ZombieAge.Young ? "Teen: smaller, quicker, weaker"
+                                   : Age == ZombieAge.Old ? "Elderly: stooped and slow"
+                                   : DescriptionOf(Kind);
+
+        /// <summary>A turned civilian body. Human = the female pack (HumanArmature, Female_* clips).</summary>
+        public class Civilian
+        {
+            public string Path, Who;
+            public bool Female, Human;
+        }
+
+        public static readonly Civilian[] Civilians =
+        {
+            new Civilian { Path = "Zombies/civ_businessman", Who = "BUSINESSMAN" },
+            new Civilian { Path = "Zombies/civ_casual_m", Who = "MAN" },
+            new Civilian { Path = "Zombies/civ_worker_m", Who = "CONSTRUCTION WORKER" },
+            new Civilian { Path = "Zombies/civ_hoodie", Who = "BOY" },
+            new Civilian { Path = "Zombies/civ_dress_f", Who = "WOMAN", Female = true },
+            new Civilian { Path = "Zombies/civ_casual_f", Who = "GIRL", Female = true },
+            new Civilian { Path = "Zombies/civ_worker_f", Who = "WORKER", Female = true },
+            new Civilian { Path = "Zombies/civ_casual2_f", Who = "WOMAN", Female = true, Human = true },
+            new Civilian { Path = "Zombies/civ_reddress_f", Who = "WOMAN", Female = true, Human = true },
+        };
+
+        Civilian _civ;
+        float _voicePitch = 1f, _hunch;
+        Transform _upperL, _upperR, _lowerL, _lowerR, _abdomen, _neck;
+        float _poseWeight, _headTilt;
 
         public static string NameOf(ZombieKind k) => k switch
         {
@@ -68,15 +102,43 @@ namespace ZombieShooter
         Vector3 _moveDir, _knock, _riseFrom;
 
         /// <summary>Creates a zombie of <paramref name="kind"/> with stats scaled by <paramref name="wave"/>.</summary>
-        public static Zombie Spawn(ZombieKind kind, Vector3 feetPos, int wave, Transform parent, bool display = false)
+        /// <param name="civilian">-2 = random body, -1 = office zombie, 0.. = index into <see cref="Civilians"/>.</param>
+        /// <param name="age">null = random (walkers/runners only).</param>
+        public static Zombie Spawn(ZombieKind kind, Vector3 feetPos, int wave, Transform parent, bool display = false,
+                                   int civilian = -2, ZombieAge? age = null)
         {
             var go = new GameObject(kind + " Zombie");
             go.transform.SetParent(parent);
             go.transform.position = feetPos;
             var z = go.AddComponent<Zombie>();
             z.Display = display;
+            z.ChooseBody(kind, civilian, age);
             z.Setup(kind, wave);
             return z;
+        }
+
+        /// <summary>Walkers: 70% turned civilians; runners: 45% sprinting teens. Ages: 20% young, 20% elderly.</summary>
+        void ChooseBody(ZombieKind kind, int civilian, ZombieAge? age)
+        {
+            if (kind == ZombieKind.Walker)
+            {
+                if (civilian == -2) civilian = Random.value < 0.7f ? Random.Range(0, Civilians.Length) : -1;
+                float r = Random.value;
+                Age = age ?? (r < 0.2f ? ZombieAge.Young : r < 0.4f ? ZombieAge.Old : ZombieAge.Adult);
+            }
+            else if (kind == ZombieKind.Runner)
+            {
+                if (civilian == -2) civilian = Random.value < 0.45f ? new[] { 3, 5, 1 }[Random.Range(0, 3)] : -1;
+                Age = age ?? (civilian >= 0 ? ZombieAge.Young : ZombieAge.Adult);
+            }
+            else civilian = -1;
+            if (civilian >= 0 && civilian < Civilians.Length) _civ = Civilians[civilian];
+            if (_civ != null && _civ.Human && kind == ZombieKind.Runner) _civ = Civilians[5];   // female pack has no zombie run feel; use casual girl
+
+            string who = _civ != null ? _civ.Who : kind == ZombieKind.Walker ? "OFFICE WORKER" : "";
+            if (_civ != null && Age == ZombieAge.Young) who = _civ.Female ? "TEEN GIRL" : "TEEN BOY";
+            else if (Age == ZombieAge.Old) who = "ELDERLY " + (_civ != null && _civ.Female ? "WOMAN" : "MAN");
+            Label = NameOf(kind) + (who.Length > 0 && kind <= ZombieKind.Runner ? "  ·  " + who : "");
         }
 
         void Setup(ZombieKind kind, int wave)
@@ -105,6 +167,20 @@ namespace ZombieShooter
                     _tint = WalkerTints[Random.Range(0, WalkerTints.Length)];
                     break;
             }
+            if (_civ != null) _tint = CivilianTints[Random.Range(0, CivilianTints.Length)];
+            switch (Age)
+            {
+                case ZombieAge.Young:   // smaller, quicker, weaker, higher voice
+                    _scale *= 0.82f; _speed *= 1.15f; MaxHealth *= 0.8f; _voicePitch = 1.35f;
+                    break;
+                case ZombieAge.Old:     // stooped, slow, ashen, deeper voice
+                    _scale *= 0.95f; _speed *= 0.72f; MaxHealth *= 0.85f; _voicePitch = 0.85f; _hunch = 14f;
+                    _tint = Color.Lerp(_tint, new Color(0.72f, 0.72f, 0.7f), 0.6f);
+                    break;
+            }
+            if (_civ != null && _civ.Female) _voicePitch *= 1.22f;
+            _hunch += _civ != null ? Random.Range(6f, 14f) : 0f;
+            _headTilt = Random.Range(-22f, 22f);
             Health = MaxHealth;
             _attackRange = 0.4f + 0.3f * _scale + 0.8f * _scale;   // player radius + body + reach
             transform.localScale = Vector3.one * _scale;
@@ -141,6 +217,12 @@ namespace ZombieShooter
             Alive.Add(this);
         }
 
+        // Civilian pallor (multiplied over clothes and skin alike): grey-green, corpse grey, bloodied, bruised.
+        static readonly Color[] CivilianTints =
+        {
+            new Color(0.72f, 0.86f, 0.68f), new Color(0.78f, 0.8f, 0.8f), new Color(0.88f, 0.72f, 0.68f), new Color(0.74f, 0.74f, 0.86f),
+        };
+
         // Skin/clothes variations multiplied over the texture: fresh, rotting green, bloody, drowned blue, jaundiced, ashen.
         static readonly Color[] WalkerTints =
         {
@@ -150,8 +232,8 @@ namespace ZombieShooter
 
         void BuildModel()
         {
-            bool runner = Kind == ZombieKind.Runner;
-            string path = runner ? "Zombies/zombie_runner" : WalkerPath;
+            bool runner = Kind == ZombieKind.Runner && _civ == null;
+            string path = _civ != null ? _civ.Path : runner ? "Zombies/zombie_runner" : WalkerPath;
             _model = Instantiate(Models.Prefab(path), transform).transform;
             _model.name = "Model";
             _model.localPosition = Vector3.zero;
@@ -159,7 +241,20 @@ namespace ZombieShooter
 
             _clips = Models.Clips(path);
 
-            if (runner)
+            if (_civ != null)
+            {
+                // Turned civilian: its own human clips, zombified by LateUpdate's posture.
+                string pre = _civ.Human ? "Female_" : "";
+                bool run = Kind == ZombieKind.Runner;
+                _move = Clip(pre + (run ? "Run" : "Walk"));
+                _attack = Clip(_civ.Human ? "Female_Punch" : (Random.value < 0.5f ? "Punch_Right" : "Punch_Left"));
+                _hit = _civ.Human ? null : Clip("HitRecieve");
+                _death = Clip(pre + "Death");
+                _idle = Clip(pre + "Idle");
+                _nominalAnimSpeed = run ? 4.0f : 1.4f;
+                _attackDuration = run ? 0.7f : 1.0f;
+            }
+            else if (runner)
             {
                 // Quaternius "Animated Zombie": run / bite / idle (no hit or death clips; death is a procedural topple).
                 _move = Clip("ZombieRun"); _attack = Clip("ZombieBite"); _hit = null; _death = null; _idle = Clip("ZombieIdle");
@@ -188,8 +283,15 @@ namespace ZombieShooter
             // Normalise the height using the top-of-head bone, so every model stands BaseHeight * scale tall.
             // (Crawlers are measured in their standing idle pose before switching to the crawl.)
             if (Kind == ZombieKind.Crawler) { _anim.Play(_clips.TryGetValue("Idle", out var stand) ? stand : _idle, 0f); _anim.Evaluate(); }
-            var top = Models.FindDeep(_model, "HeadTop_End") ?? Models.FindDeep(_model, "Head_end") ?? Models.FindDeep(_model, "Head");
-            _headBone = Models.FindDeep(_model, runner ? "Head" : "mixamorig:Head");
+            var top = _civ != null ? Models.FindExact(_model, "Head_end")
+                : Models.FindDeep(_model, "HeadTop_End") ?? Models.FindDeep(_model, "Head_end") ?? Models.FindDeep(_model, "Head");
+            _headBone = _civ != null ? Models.FindExact(_model, "Head") : Models.FindDeep(_model, runner ? "Head" : "mixamorig:Head");
+            if (_civ != null)
+            {
+                _upperL = Models.FindExact(_model, "UpperArm.L"); _upperR = Models.FindExact(_model, "UpperArm.R");
+                _lowerL = Models.FindExact(_model, "LowerArm.L"); _lowerR = Models.FindExact(_model, "LowerArm.R");
+                _abdomen = Models.FindExact(_model, "Abdomen"); _neck = Models.FindExact(_model, "Neck");
+            }
             if (top != null)
             {
                 float h = top.position.y - transform.position.y;
@@ -249,11 +351,18 @@ namespace ZombieShooter
         /// <summary>glTF shader colour multiplier; used for per-kind tint and the white-hot hit flash.</summary>
         void ApplyTint(Color c)
         {
+            // Per material slot, multiplied with that material's own colour: untextured civilian models keep
+            // their clothing colours in baseColorFactor, so overwriting it would turn them all one flat colour.
             foreach (var r in _renderers)
             {
-                r.GetPropertyBlock(_mpb);
-                _mpb.SetColor("baseColorFactor", c);
-                r.SetPropertyBlock(_mpb);
+                var mats = r.sharedMaterials;
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    var baseCol = mats[i] != null && mats[i].HasProperty("baseColorFactor") ? mats[i].GetColor("baseColorFactor") : Color.white;
+                    r.GetPropertyBlock(_mpb, i);
+                    _mpb.SetColor("baseColorFactor", baseCol * c);
+                    r.SetPropertyBlock(_mpb, i);
+                }
             }
         }
 
@@ -313,7 +422,7 @@ namespace ZombieShooter
             if (headshot && _headBone != null)
                 Debris.Burst(_headBone.position, Vector3.up + dir * 0.5f, _bloodMat, 16, 4f, 0.06f);
 
-            _voice.pitch = Kind == ZombieKind.Runner ? 1.1f : Kind == ZombieKind.Walker ? 0.95f : 0.65f;
+            _voice.pitch = (Kind == ZombieKind.Runner ? 1.1f : Kind == ZombieKind.Walker ? 0.95f : 0.65f) * _voicePitch;
             var clip = Kind == ZombieKind.Boss || Kind == ZombieKind.Brute ? Sfx.Pick("monster_roar") : Sfx.Pick("zombie_death");
             if (clip != null) _voice.PlayOneShot(clip, 1f);
             if (_auraLight != null) _auraLight.intensity = 1.5f;
@@ -387,7 +496,7 @@ namespace ZombieShooter
                 _anim.Speed = _attack != null ? _attack.length / _attackDuration : 1f;
                 // Crawlers bite: start at the lunge part of the long ground-bite clip.
                 _anim.Play(_attack, 0.12f, false, Kind == ZombieKind.Crawler && _attack != null ? _attack.length * 0.3f : 0f);
-                _voice.pitch = Random.Range(0.92f, 1.08f) * (_scale > 1.2f ? 0.7f : 1f);
+                _voice.pitch = Random.Range(0.92f, 1.08f) * (_scale > 1.2f ? 0.7f : 1f) * _voicePitch;
                 var a = _scale > 1.2f ? Sfx.Pick("monster_roar") : Sfx.Pick("zombie_attack");
                 if (a != null) _voice.PlayOneShot(a, 1f);
             }
@@ -444,9 +553,45 @@ namespace ZombieShooter
             if (_groanT <= 0f)
             {
                 _groanT = Random.Range(2.5f, 7f) * (Kind == ZombieKind.Boss ? 0.7f : 1f);
-                _voice.pitch = (Kind == ZombieKind.Runner ? 1.15f : Kind == ZombieKind.Crawler ? 1.25f : _scale > 1.2f ? 0.7f : 1f) * Random.Range(0.9f, 1.1f);
+                _voice.pitch = (Kind == ZombieKind.Runner ? 1.15f : Kind == ZombieKind.Crawler ? 1.25f : _scale > 1.2f ? 0.7f : 1f) * Random.Range(0.9f, 1.1f) * _voicePitch;
                 var g = _scale > 1.2f ? Sfx.Pick("monster_roar") : Sfx.Pick(Random.value < 0.6f ? "zombie_moan" : "zombie_growl");
                 if (g != null) _voice.PlayOneShot(g, 0.9f);
+            }
+        }
+
+        /// <summary>
+        /// Turns a normal human walk into a zombie shamble: hunched spine, lolling head, and both arms
+        /// reaching forward. Blended out while attacking, flinching or dying so those clips read clearly.
+        /// Runs in LateUpdate, after the Playables graph has posed the skeleton.
+        /// </summary>
+        void LateUpdate()
+        {
+            if (_civ == null || _upperL == null) return;
+            bool free = !IsDead && _attackT < 0f && _flinchT <= 0f;
+            _poseWeight = Mathf.MoveTowards(_poseWeight, free ? 1f : 0f, Time.deltaTime * 4f);
+            if (_poseWeight <= 0.001f) return;
+
+            var fwd = transform.forward;
+            var right = transform.right;
+            if (_abdomen != null) _abdomen.rotation = Quaternion.AngleAxis(_hunch * _poseWeight, right) * _abdomen.rotation;
+            if (_neck != null) _neck.rotation = Quaternion.AngleAxis(_headTilt * _poseWeight, fwd) * Quaternion.AngleAxis(12f * _poseWeight, right) * _neck.rotation;
+            float sway = Mathf.Sin(Time.time * 1.7f + _headTilt) * 0.08f;
+            Reach(_upperL, _lowerL, (fwd - Vector3.up * (0.25f + sway) - right * 0.12f).normalized);
+            Reach(_upperR, _lowerR, (fwd - Vector3.up * (0.25f - sway) + right * 0.12f).normalized);
+        }
+
+        /// <summary>Rotates the upper arm (then straightens the forearm) toward a world direction, weighted by the pose blend.</summary>
+        void Reach(Transform upper, Transform lower, Vector3 dir)
+        {
+            if (upper == null || lower == null) return;
+            var cur = lower.position - upper.position;
+            if (cur.sqrMagnitude < 1e-8f) return;
+            upper.rotation = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(cur, dir), _poseWeight) * upper.rotation;
+            if (lower.childCount > 0)
+            {
+                var c2 = lower.GetChild(0).position - lower.position;
+                if (c2.sqrMagnitude > 1e-8f)
+                    lower.rotation = Quaternion.Slerp(Quaternion.identity, Quaternion.FromToRotation(c2, dir), _poseWeight * 0.8f) * lower.rotation;
             }
         }
 
