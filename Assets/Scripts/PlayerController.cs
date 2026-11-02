@@ -3,8 +3,10 @@ using UnityEngine;
 namespace ZombieShooter
 {
     /// <summary>
-    /// First-person controller: mouse look, WASD movement, sprint with stamina, jump,
-    /// head-bob, camera shake/recoil, and player health.
+    /// Player controller: mouse look, WASD movement, sprint with stamina, jump, camera shake/recoil and health.
+    /// Third person (default): over-the-right-shoulder orbit camera that pulls in against walls, with a
+    /// visible animated survivor (<see cref="ThirdPersonBody"/>). First person: head-bob camera at eye height.
+    /// V switches between them (remembered).
     /// </summary>
     [RequireComponent(typeof(CharacterController))]
     public class PlayerController : MonoBehaviour
@@ -21,6 +23,15 @@ namespace ZombieShooter
         public bool Sprinting { get; private set; }
         public Camera Cam { get; private set; }
         public Transform Head { get; private set; }
+        public Vector3 PlanarVelocity => _planarVel;
+        public ThirdPersonBody Body { get; private set; }
+
+        /// <summary>Third-person view (true) or first-person (false); persisted.</summary>
+        public static bool ThirdPerson = true;
+        const string ViewPref = "ZombieShooter.ThirdPerson";
+        static readonly Vector3 ShoulderOffset = new Vector3(0.8f, 0.22f, -2.4f);   // camera relative to the head pivot
+        const float FpsEye = 0.7f, TpsPivot = 0.55f;
+        float _camDist = 2.5f;
 
         CharacterController _cc;
         AudioSource _voice;
@@ -58,18 +69,47 @@ namespace ZombieShooter
             _feet.spatialBlend = 0f;
             _feet.reverbZoneMix = 0.6f;
             _yaw = transform.eulerAngles.y;
+
+            // The player's own capsule must never block shots/camera rays (they use DefaultRaycastLayers).
+            gameObject.layer = 2;   // Ignore Raycast
+            ThirdPerson = PlayerPrefs.GetInt(ViewPref, 1) == 1;
+            Body = gameObject.AddComponent<ThirdPersonBody>();
+            Body.Build(this);
+            if (!Body.Ready) ThirdPerson = false;   // Asset Store packs not imported: first person only
+            ApplyViewMode();
+        }
+
+        /// <summary>Switch between third and first person (V).</summary>
+        public void ToggleView()
+        {
+            if (!Body.Ready) return;
+            ThirdPerson = !ThirdPerson;
+            PlayerPrefs.SetInt(ViewPref, ThirdPerson ? 1 : 0);
+            ApplyViewMode();
+        }
+
+        void ApplyViewMode()
+        {
+            Head.localPosition = new Vector3(0, ThirdPerson ? TpsPivot : FpsEye, 0);
+            Cam.fieldOfView = ThirdPerson ? 70f : 75f;
+            Body.SetVisible(ThirdPerson);
+            GetComponent<WeaponSystem>()?.SetThirdPerson(ThirdPerson);
         }
 
         /// <summary>Points the view at a world position (smoke-test bot aim).</summary>
         public void AimAt(Vector3 point)
         {
-            var d = point - Head.position;
+            // Shots travel along the camera ray, so aim from the camera (it sits off the shoulder in third person).
+            var d = point - (ThirdPerson ? Cam.transform.position : Head.position);
             _yaw = Mathf.Atan2(d.x, d.z) * Mathf.Rad2Deg;
             _pitch = Mathf.Clamp(-Mathf.Atan2(d.y, new Vector2(d.x, d.z).magnitude) * Mathf.Rad2Deg, -85f, 85f);
         }
 
         /// <summary>Smoke-test god mode: damage is still shown but health never drops below 1.</summary>
         public bool God;
+
+        /// <summary>Smoke-test bot movement input (x = strafe, z = forward), added to the keyboard input.</summary>
+        public Vector3 BotInput;
 
         /// <summary>Kicks the view upward (weapon recoil); recovers automatically.</summary>
         public void AddRecoil(float degrees) => _recoil = Mathf.Min(_recoil + degrees, 12f);
@@ -89,6 +129,7 @@ namespace ZombieShooter
                 _nextHurtVoice = Time.time + 0.8f;
                 _voice.PlayOneShot(Sfx.Pick("player_hurt") ?? Sfx.Hurt, 0.8f);
             }
+            Body.PlayHit();
             var thud = Sfx.Pick("impact_flesh");
             if (thud != null) _voice.PlayOneShot(thud, 0.6f);
             var gm = GameManager.I;
@@ -97,6 +138,7 @@ namespace ZombieShooter
             {
                 var scream = Sfx.Pick("player_death");
                 if (scream != null) _voice.PlayOneShot(scream, 1f);
+                Body.PlayDeath();
                 gm.GameOver();
             }
         }
@@ -125,7 +167,14 @@ namespace ZombieShooter
                 return;
             }
 
-            // Death: camera slumps to the ground.
+            // Death: third person watches the body fall (camera drifts back); first person slumps to the ground.
+            if (Dead && ThirdPerson)
+            {
+                _pitch = Mathf.MoveTowards(_pitch, 25f, dt * 10f);
+                _camDist = Mathf.MoveTowards(_camDist, 4f, dt);
+                ApplyView(dt);
+                return;
+            }
             if (Dead)
             {
                 _deathTilt = Mathf.MoveTowards(_deathTilt, 1f, dt * 1.5f);
@@ -135,6 +184,7 @@ namespace ZombieShooter
             }
 
             if (!gm.InputActive) { ApplyView(dt); return; }
+            if (Input.GetKeyDown(KeyCode.V)) ToggleView();
 
             // --- Look ---
             _yaw += Input.GetAxisRaw("Mouse X") * Sensitivity;
@@ -146,6 +196,7 @@ namespace ZombieShooter
                 (Input.GetKey(KeyCode.D) || Input.GetKey(KeyCode.RightArrow) ? 1f : 0f) - (Input.GetKey(KeyCode.A) || Input.GetKey(KeyCode.LeftArrow) ? 1f : 0f),
                 0f,
                 (Input.GetKey(KeyCode.W) || Input.GetKey(KeyCode.UpArrow) ? 1f : 0f) - (Input.GetKey(KeyCode.S) || Input.GetKey(KeyCode.DownArrow) ? 1f : 0f));
+            input += BotInput;
             if (input.sqrMagnitude > 1f) input.Normalize();
 
             Sprinting = Input.GetKey(KeyCode.LeftShift) && input.z > 0.1f && Stamina > 0.02f;
@@ -212,7 +263,24 @@ namespace ZombieShooter
             var bob = new Vector3(Mathf.Cos(_bobT) * 0.035f, Mathf.Abs(Mathf.Sin(_bobT)) * 0.05f, 0) * bobAmt;
 
             _shake = Mathf.MoveTowards(_shake, 0f, dt * 0.6f);
-            Cam.transform.localPosition = bob + Random.insideUnitSphere * _shake;
+            if (!ThirdPerson)
+            {
+                Cam.transform.localPosition = bob + Random.insideUnitSphere * _shake;
+                return;
+            }
+
+            // Over-the-shoulder: sphere-cast from the head pivot to the wanted camera spot and stop short of
+            // anything in the way (walls, cars), easing back out when clear.
+            float wantDist = Dead ? _camDist : ShoulderOffset.magnitude;
+            var dirLocal = ShoulderOffset.normalized;
+            var dirWorld = Head.TransformDirection(dirLocal);
+            float allowed = wantDist;
+            if (Physics.SphereCast(Head.position, 0.22f, dirWorld, out var hit, wantDist, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)
+                && hit.collider.GetComponentInParent<Zombie>() == null)
+                allowed = Mathf.Max(0.4f, hit.distance - 0.1f);
+            _camDist = allowed < _camDist ? allowed : Mathf.MoveTowards(_camDist, allowed, dt * 3f);
+            Cam.transform.localPosition = dirLocal * _camDist + Random.insideUnitSphere * _shake;
+            Cam.transform.localRotation = Quaternion.identity;
         }
     }
 }

@@ -42,7 +42,8 @@ namespace ZombieShooter
         public int Mag, Reserve;
         public bool Unlocked;
         public GameObject View;
-        public Transform Muzzle, Ejector;
+        public Transform Muzzle, Ejector;              // first-person view model
+        public Transform WorldGun, WorldMuzzle, WorldEjector;   // third-person gun held by the body
 
         public bool InfiniteReserve => MaxReserve < 0;
     }
@@ -146,6 +147,9 @@ namespace ZombieShooter
             _flashlight.shadows = LightShadows.Soft;
             _flashlight.shadowStrength = 0.9f;
 
+            foreach (var w in Weapons) BuildWorldGun(w);
+            _thirdPerson = PlayerController.ThirdPerson && _player.Body != null && _player.Body.Ready;
+            _viewRoot.gameObject.SetActive(!_thirdPerson);
             Equip(0);
         }
 
@@ -183,7 +187,11 @@ namespace ZombieShooter
             CurrentIndex = index;
             Reloading = false;
             _switchT = 0f;   // view model swings up from below
-            for (int i = 0; i < Weapons.Count; i++) Weapons[i].View.SetActive(i == index);
+            for (int i = 0; i < Weapons.Count; i++)
+            {
+                Weapons[i].View.SetActive(i == index);
+                if (Weapons[i].WorldGun != null) Weapons[i].WorldGun.gameObject.SetActive(i == index && _thirdPerson);
+            }
             PlayRig(Weapons[index], Weapons[index].IdleClip, 0f, true);
         }
 
@@ -307,9 +315,9 @@ namespace ZombieShooter
             _kick = Mathf.Min(1f, _kick + w.Recoil * 0.12f);
 
             _flashT = 0.045f;
-            _flashLight.transform.position = w.Muzzle.position;
+            _flashLight.transform.position = MuzzleOf(w).position;
             _flashLight.enabled = true;
-            _flashMesh.transform.position = w.Muzzle.position;
+            _flashMesh.transform.position = MuzzleOf(w).position;
             _flashMesh.transform.rotation = Random.rotation;
             _flashMesh.transform.localScale = Vector3.one * Random.Range(0.045f, 0.08f) * (w.Pellets > 1 ? 1.6f : 1f);
             _flashMesh.SetActive(true);
@@ -327,7 +335,7 @@ namespace ZombieShooter
                 var origin = _cam.transform.position;
                 Vector3 end = origin + dir * 150f;
 
-                if (Physics.Raycast(origin, dir, out var hit, 150f, ~0, QueryTriggerInteraction.Ignore))
+                if (Physics.Raycast(origin, dir, out var hit, 150f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
                 {
                     end = hit.point;
                     var z = hit.collider.GetComponentInParent<Zombie>();
@@ -342,7 +350,7 @@ namespace ZombieShooter
                     }
                     else if (z == null) SurfaceImpact(hit, p == 0 || Random.value < 0.35f);
                 }
-                if (p < 4) Tracer(w.Muzzle.position, end);   // a few tracers are plenty for the shotgun
+                if (p < 4) Tracer(MuzzleOf(w).position, end);   // a few tracers are plenty for the shotgun
             }
 
             _bloom = Mathf.Min(_bloom + w.BloomPerShot, 6f);
@@ -368,7 +376,8 @@ namespace ZombieShooter
         /// <summary>Spent case flies out of the ejection port to the right, bounces and tinkles on the ground.</summary>
         void EjectCasing(WeaponDef w)
         {
-            if (w.Ejector == null || !w.View.activeInHierarchy) return;
+            var ejector = _thirdPerson ? w.WorldEjector : w.Ejector;
+            if (ejector == null || !ejector.gameObject.activeInHierarchy) return;
             GameObject c = _casings.Count >= MaxCasings ? _casings.Dequeue() : null;
             if (c == null)
             {
@@ -385,9 +394,10 @@ namespace ZombieShooter
             c.transform.localScale = w.CasingSize;
             c.GetComponent<Renderer>().sharedMaterial = Art.Mat(w.CasingColor, 0.8f);
             c.transform.SetParent(GameManager.I != null ? GameManager.I.WorldRoot : null, true);
-            c.transform.SetPositionAndRotation(w.Ejector.position, _cam.transform.rotation * Quaternion.Euler(0, 0, 90));
+            c.transform.SetPositionAndRotation(ejector.position, ejector.rotation * Quaternion.Euler(0, 0, 90));
             var body = c.GetComponent<Rigidbody>();
-            body.linearVelocity = _cam.transform.right * Random.Range(1.6f, 2.4f) + _cam.transform.up * Random.Range(1.2f, 2f) - _cam.transform.forward * 0.3f
+            var axes = _thirdPerson ? ejector : _cam.transform;
+            body.linearVelocity = axes.right * Random.Range(1.6f, 2.4f) + axes.up * Random.Range(1.2f, 2f) - axes.forward * 0.3f
                                   + GetComponent<CharacterController>().velocity;
             body.angularVelocity = Random.insideUnitSphere * 25f;
             c.GetComponent<Casing>().Arm();
@@ -413,6 +423,64 @@ namespace ZombieShooter
         }
 
         /// <summary>Procedural view-model motion: mouse sway, walk bob, recoil kick, reload dip, switch raise, sprint lower.</summary>
+        bool _thirdPerson;
+
+        /// <summary>Third person hides the view model and shows the gun in the body's hands (called on V).</summary>
+        public void SetThirdPerson(bool on)
+        {
+            _thirdPerson = on && _player.Body != null && _player.Body.Ready;
+            _viewRoot.gameObject.SetActive(!_thirdPerson);
+            Equip(CurrentIndex);
+            if (!_thirdPerson)
+            {
+                _flashlight.transform.SetParent(_cam.transform, false);
+                _flashlight.transform.localPosition = new Vector3(0.18f, -0.12f, 0.2f);
+                _flashlight.transform.localRotation = Quaternion.identity;
+            }
+        }
+
+        Transform MuzzleOf(WeaponDef w) => _thirdPerson && w.WorldMuzzle != null ? w.WorldMuzzle : w.Muzzle;
+
+        /// <summary>Third-person gun: the same model, real length, barrel +Z, centred; muzzle/ejector pivots on it.</summary>
+        void BuildWorldGun(WeaponDef w)
+        {
+            var prefab = Models.Prefab(w.Model);
+            if (prefab == null) return;
+            var root = new GameObject("World " + w.Name).transform;
+            root.SetParent(transform, false);
+            var model = Instantiate(prefab, root);
+            model.transform.localRotation = Quaternion.Euler(0, w.MuzzleAtMinX ? 90f : -90f, 0);
+            var b = LocalBounds(root, model.transform);
+            model.transform.localScale *= w.Length / Mathf.Max(0.001f, b.size.z);
+            b = LocalBounds(root, model.transform);
+            model.transform.localPosition -= b.center;
+            b = LocalBounds(root, model.transform);
+            foreach (var r in root.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
+            foreach (var c in root.GetComponentsInChildren<Collider>()) Destroy(c);
+            w.WorldMuzzle = Art.Pivot(root, new Vector3(0, b.center.y + b.extents.y * 0.35f, b.max.z), "Muzzle");
+            w.WorldEjector = Art.Pivot(root, new Vector3(b.extents.x * 0.6f, b.max.y - b.extents.y * 0.3f, b.center.z + b.extents.z * 0.15f), "Ejector");
+            w.WorldGun = root;
+            root.gameObject.SetActive(false);
+        }
+
+        /// <summary>Third person: put the gun in the body's hands, aimed at the crosshair; flashlight rides on the barrel.</summary>
+        void LateUpdate()
+        {
+            if (!_thirdPerson) return;
+            var w = Current;
+            var body = _player.Body;
+            if (w.WorldGun == null || body == null || !body.Ready) return;
+            // The grip sits behind the gun's centre: ~15% of the length on long guns, ~5% on the pistol.
+            float ahead = w.Length * (w.Length > 0.5f ? 0.15f : 0.05f);
+            var dir = body.AimDirection;
+            float reloadDip = Reloading ? Mathf.Sin(ReloadProgress * Mathf.PI) : 0f;
+            w.WorldGun.SetPositionAndRotation(
+                body.GripPosition + dir * (ahead - _kick * 0.06f) - Vector3.up * reloadDip * 0.12f,
+                Quaternion.LookRotation(dir, Vector3.up) * Quaternion.Euler(-_kick * 8f + reloadDip * 35f, 0, reloadDip * -25f));
+            _flashlight.transform.SetParent(null, true);
+            _flashlight.transform.SetPositionAndRotation(w.WorldMuzzle.position, w.WorldGun.rotation);
+        }
+
         void AnimateView(float dt, bool active)
         {
             if (active)
@@ -550,6 +618,7 @@ namespace ZombieShooter
             // The flash objects are not parented to the player, clean them up with it.
             if (_flashLight != null) Destroy(_flashLight.gameObject);
             if (_flashMesh != null) Destroy(_flashMesh);
+            if (_flashlight != null) Destroy(_flashlight.gameObject);   // unparented in third person
             foreach (var c in _casings) if (c != null) Destroy(c);
             foreach (var w in Weapons) w.Anim?.Destroy();
         }

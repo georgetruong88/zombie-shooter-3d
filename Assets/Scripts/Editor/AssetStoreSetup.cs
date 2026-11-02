@@ -151,7 +151,6 @@ namespace ZombieShooter.EditorTools
                 new ZombieRoster.Body { Name = "VAGRANT", Prefab = Prefab("Assets/Zombie/Prefabs/Zombie2.prefab") },
                 new ZombieRoster.Body { Name = "CORPSE", Prefab = Prefab("Assets/Zombie/Prefabs/Zombie3.prefab") },
                 // Freshly turned city people: men, women, a child, an elderly woman
-                new ZombieRoster.Body { Name = "MAN", Prefab = Prefab(city + "city/casual_Male_G.prefab"), Civilian = true },
                 new ZombieRoster.Body { Name = "MAN", Prefab = Prefab(city + "downtown/casual_Male_K.prefab"), Civilian = true },
                 new ZombieRoster.Body { Name = "DOCTOR", Prefab = Prefab(city + "professions/Doctor_Male_B.prefab"), Civilian = true },
                 new ZombieRoster.Body { Name = "CONSTRUCTION WORKER", Prefab = Prefab(city + "worker_Male_constructor_B.prefab"), Civilian = true },
@@ -175,6 +174,12 @@ namespace ZombieShooter.EditorTools
             const string cpa = "Assets/DenysAlmaral/CityPeople/Animations/";
             roster.ShambleMale = Clips(cpa + "locom_m_slowWalk_40f.fbx", cpa + "locom_m_basicWalk_30f.fbx");
             roster.ShambleFemale = Clips(cpa + "locom_f_slowWalk_40f.fbx", cpa + "locom_f_basicWalk_30f.fbx");
+            // Player (third person): the casual man from City People, not used as a zombie body.
+            roster.PlayerPrefab = Prefab(city + "city/casual_Male_G.prefab");
+            roster.PlayerIdle = Clips(cpa + "idle_m_1_200f.fbx").FirstOrDefault();
+            roster.PlayerWalk = Clips(cpa + "locom_m_basicWalk_30f.fbx").FirstOrDefault();
+            roster.PlayerJog = Clips(cpa + "locom_m_jogging_30f.fbx").FirstOrDefault();
+            roster.PlayerRun = Clips(cpa + "locom_m_running_20f.fbx").FirstOrDefault();
 
             EditorUtility.SetDirty(roster);
             AssetDatabase.SaveAssets();

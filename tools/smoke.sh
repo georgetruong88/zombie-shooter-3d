@@ -22,7 +22,7 @@ PULSE_SERVER=unix:/nonexistent vblank_mode=0 DISPLAY=$DISP ./Builds/Linux/DeadZo
 GPID=$!
 
 # Screenshot every ~SECS/6 seconds while the game is alive.
-step=$(( SECS / 6 )); [ "$step" -lt 5 ] && step=5
+step=$(( SECS / 6 )); [ "$step" -lt 3 ] && step=3
 i=0
 while kill -0 $GPID 2>/dev/null && [ $i -lt 8 ]; do
   sleep "$step"

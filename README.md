@@ -8,6 +8,7 @@ It uses real assets (all free, see [CREDITS.md](CREDITS.md)):
 - **Guns:** first-person gloved arms with idle, shoot and reload animations, holding a Glock, Mossberg 590A1 and AKM. Spent brass and shotgun shells eject with physics and tinkle when they land.
 - **Recorded sound:** real 1911, Benelli Nova and AK-47 shots, layered close-mic plus distant echo. Also reloads, dry-fire, flesh and bone impacts, surface ricochets, zombie moans/attacks/deaths, monster roars, concrete footsteps, pain cries, panic breathing at low HP, and a cricket and crow night ambience. A city reverb zone covers the arena, and distant zombies are muffled by a low-pass filter.
 - **World:** PBR asphalt and concrete (Poly Haven), wrecked cars, a police car with strobing lights, containers, dumpsters, trash, tyres, chain-link barriers, burning barrels and sodium street lamps.
+- **Third person (default):** an over-the-shoulder camera that pulls in against walls. The animated survivor's legs follow your movement (walk, jog, run, backpedal, strafe), the upper body always aims at the crosshair, and two-bone IK keeps both hands on the gun. Muzzle flash, tracers, casings and the flashlight come from the held gun. **V** switches to first person, where your shadow still shows.
 - **Music:** an adaptive CC0 soundtrack that cross-fades between six tracks: title, calm wave, horde-is-close, the Butcher, between waves, and game over.
 - **Zombie navigation:** zombies follow a NavMesh baked at runtime, so they path around cover instead of getting stuck in corners.
 - **Rendering:** deferred lighting, soft shadows, a weapon-mounted flashlight (F), bullet-hole and blood decals, and post-processing (ACES grade, bloom, ambient occlusion, vignette, grain).
@@ -70,6 +71,7 @@ On the real Iris Xe GPU at full quality, a 45 s bot run at 1280×720 held 58–6
 | Mouse | aim, LMB fire (hold for rifle) |
 | R | reload |
 | F | flashlight |
+| V | third / first person |
 | M | music on/off |
 | B (title screen) | bestiary: see every zombie type, including the boss |
 | 1 / 2 / 3, wheel | switch weapon |

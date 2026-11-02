@@ -153,6 +153,7 @@ namespace ZombieShooter
             {
                 _nextLog = _t + 2f;
                 var w = _gm.Weapons.Current;
+                if (_gm.Player.Body != null) Debug.Log("[Smoke] ik: " + _gm.Player.Body.DebugIK);
                 Debug.Log($"[Smoke] t={_t:0} state={_gm.State} wave={_gm.Wave} alive={Zombie.Alive.Count} left={_gm.ZombiesRemaining} " +
                           $"kills={_gm.Kills} hs={_gm.Headshots} score={_gm.Score} hp={_gm.Player.Health:0} gun={w.Name} {w.Mag}/{w.Reserve} " +
                           $"fps={_frames / Mathf.Max(0.001f, _fpsAccum):0} nearest={NearestDistance():0.0}m");
@@ -191,6 +192,9 @@ namespace ZombieShooter
                 ws.AutoTrigger = false;
                 ws.Select((int)(_t / 8f) % ws.Weapons.Count);
                 _gm.Player.AimAt(_gm.Player.transform.position + new Vector3(0, 1.2f, 10f));
+                // Exercise locomotion: idle, forward, strafe right, backward, strafe left (2 s each).
+                var moves = new[] { Vector3.zero, Vector3.forward, Vector3.right, Vector3.back, Vector3.left };
+                _gm.Player.BotInput = moves[(int)(_t / 2f) % moves.Length] * 0.6f;
                 return;
             }
             for (int i = ws.Weapons.Count - 1; i >= 0; i--)

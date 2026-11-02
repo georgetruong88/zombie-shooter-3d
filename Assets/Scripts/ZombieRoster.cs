@@ -26,6 +26,10 @@ namespace ZombieShooter
         /// <summary>Steady human slow walks (City People); zombified in code with a hunch and reaching arms.</summary>
         public AnimationClip[] ShambleMale = new AnimationClip[0], ShambleFemale = new AnimationClip[0];
 
+        /// <summary>Third-person player character (a City People survivor) and its human locomotion clips.</summary>
+        public GameObject PlayerPrefab;
+        public AnimationClip PlayerIdle, PlayerWalk, PlayerJog, PlayerRun;
+
         static ZombieRoster _instance;
         static bool _loaded;
 

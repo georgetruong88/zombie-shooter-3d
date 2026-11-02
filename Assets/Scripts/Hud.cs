@@ -259,7 +259,7 @@ namespace ZombieShooter
             string controls =
                 "WASD  move        SHIFT  sprint        SPACE  jump\n" +
                 "MOUSE  aim / shoot        R  reload        1 2 3 / WHEEL  switch weapon\n" +
-                "F  flashlight        M  music        ESC  pause        Headshots deal double damage";
+                "F  flashlight        V  1st/3rd person        M  music        ESC  pause        Headshots deal double damage";
             Text(new Rect(0, H * 0.52f, W, S(120)), controls, 22, new Color(1, 1, 1, 0.85f), TextAnchor.MiddleCenter, false);
             Text(new Rect(0, H * 0.72f, W, S(50)), "CLICK TO START", 38, new Color(1f, 0.85f, 0.4f, pulse));
             Text(new Rect(0, H * 0.72f + S(46), W, S(30)), "B  —  BESTIARY (see every zombie, including the boss)", 20, new Color(1, 1, 1, 0.75f));

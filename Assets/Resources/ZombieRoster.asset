@@ -56,12 +56,6 @@ MonoBehaviour:
     Civilian: 0
     Height: 1
   - Name: MAN
-    Prefab: {fileID: 1616406060653692748, guid: f71041fd118fbb34aa9d2dd6a1d96fce, type: 3}
-    Female: 0
-    Age: 0
-    Civilian: 1
-    Height: 1
-  - Name: MAN
     Prefab: {fileID: 913845681951795218, guid: 2435736d6adca23458edd7c80c901e3e, type: 3}
     Female: 0
     Age: 0
@@ -140,3 +134,8 @@ MonoBehaviour:
   ShambleFemale:
   - {fileID: 1827226128182048838, guid: 05f0ae7c1293fb64b8b0323ca243c983, type: 3}
   - {fileID: 1827226128182048838, guid: a9ce97152abb7fc41ae2a29525434851, type: 3}
+  PlayerPrefab: {fileID: 1616406060653692748, guid: f71041fd118fbb34aa9d2dd6a1d96fce, type: 3}
+  PlayerIdle: {fileID: 1827226128182048838, guid: eb1f59f91099add4d9a614dd1daec3c5, type: 3}
+  PlayerWalk: {fileID: 1827226128182048838, guid: 6599ecd64e0c14740acc7d5f8b82f1f5, type: 3}
+  PlayerJog: {fileID: 1827226128182048838, guid: 66fd1714b985d8c47806307c1442de96, type: 3}
+  PlayerRun: {fileID: 1827226128182048838, guid: 7c14dd2471ac270479f0f37d1a44e185, type: 3}
