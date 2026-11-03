@@ -22,6 +22,7 @@ namespace ZombieShooter
 
         public void Banner(string title, string sub, float duration = 3.5f)
         {
+            Gore.Bake(title, Gore.Kind.Banner);   // called from game logic (Update), so baking here is safe
             _banner = title; _bannerSub = sub; _bannerT = _bannerDur = duration;
         }
 
@@ -54,8 +55,23 @@ namespace ZombieShooter
             _vignette.Apply();
         }
 
+        void Start()
+        {
+            // Bake the gory display words a frame at a time while the title screen is up.
+            Gore.Prewarm(Gore.Kind.Logo, "DEAD ZONE");
+            Gore.Prewarm(Gore.Kind.Heading, "SETTINGS", "CONTROLS", "PAUSED", "BESTIARY", "YOU SURVIVED");
+            Gore.Prewarm(Gore.Kind.Died, "YOU DIED");
+            Gore.Prewarm(Gore.Kind.Boss, "THE BUTCHER", BossEnraged);
+            foreach (var l in Levels.All) Gore.Prewarm(Gore.Kind.Banner, l.Name, l.Name + " CLEARED");
+            for (int n = 1; n <= Levels.WavesPerLevel; n++) Gore.Prewarm(Gore.Kind.Banner, "WAVE " + n + " / " + Levels.WavesPerLevel, "WAVE " + n + " CLEARED");
+            Gore.Prewarm(Gore.Kind.Banner, "THE BUTCHER", "THE BUTCHER IS DEAD", "THE BUTCHER IS ENRAGED");
+        }
+
+        const string BossEnraged = "THE BUTCHER - ENRAGED";
+
         void Update()
         {
+            Gore.ProcessQueue();
             float dt = Time.unscaledDeltaTime;
             _damage = Mathf.Max(0f, _damage - dt * 1.4f);
             _hitT -= dt;
@@ -93,6 +109,59 @@ namespace ZombieShooter
             GUI.Label(new Rect(r.x + o, r.y + o, r.width, r.height), s, _style);
             _style.normal.textColor = c;
             GUI.Label(r, s, _style);
+        }
+
+        /// <summary>
+        /// Gory display text (<see cref="Gore"/>), centred in <paramref name="r"/> at roughly font size
+        /// <paramref name="size"/> (1080p units). <paramref name="animate"/> adds drops that slowly grow from the
+        /// drip tips, then fall. Falls back to plain red text until the word has been baked.
+        /// </summary>
+        public void GoreText(Rect r, string s, Gore.Kind kind, float size, float alpha = 1f, bool animate = false)
+        {
+            var b = Gore.Get(s, kind);
+            if (b == null || b.Tex == null) { Text(r, s, size * 0.8f, new Color(0.85f, 0.12f, 0.1f, alpha)); return; }
+            if (Event.current.type != EventType.Repaint) return;
+            float k = S(size) / b.BakeSize;
+            float w = b.Tex.width * k, h = b.Tex.height * k;
+            float x = r.center.x - w / 2f, y = r.center.y - (b.TextTop + b.TextBottom) * 0.5f * k;
+            var old = GUI.color;
+            GUI.color = new Color(1f, 1f, 1f, alpha);
+            GUI.DrawTexture(new Rect(x, y, w, h), b.Tex);
+            if (animate)
+                for (int i = 0; i < b.Drips.Count; i++)
+                {
+                    var d = b.Drips[i];
+                    float period = 5f + (i * 1.37f) % 3f;
+                    float phase = ((Time.unscaledTime + i * 2.1f) % period) / period;
+                    float maxExt = b.BakeSize * 0.3f * k * (0.5f + (i * 0.618f) % 1f * 0.5f);
+                    float tx = x + d.x * k, ty = y + d.y * k, dw = Mathf.Max(2f, d.z * k * 0.7f);
+                    float ext, dropY, dropA = alpha;
+                    if (phase < 0.8f) { ext = maxExt * Mathf.SmoothStep(0f, 1f, phase / 0.8f); dropY = ty + ext; }
+                    else
+                    {
+                        // The bead lets go: the trail shrinks back and the drop falls and fades.
+                        float f = (phase - 0.8f) / 0.2f;
+                        ext = maxExt * (1f - f);
+                        dropY = ty + maxExt + f * f * S(260);
+                        dropA = alpha * (1f - f);
+                    }
+                    GUI.color = new Color(1f, 1f, 1f, alpha);
+                    if (ext > 0.5f) GUI.DrawTexture(new Rect(tx - dw / 2f, ty - dw * 0.4f, dw, ext + dw * 0.4f), Gore.Drop);
+                    GUI.color = new Color(1f, 1f, 1f, dropA);
+                    float bead = dw * 1.3f;
+                    GUI.DrawTexture(new Rect(tx - bead / 2f, dropY - bead * 0.45f, bead, bead), Gore.Dot);
+                }
+            GUI.color = old;
+        }
+
+        /// <summary>Blood decal (splatter / flick / smear), optionally mirrored, at the given alpha.</summary>
+        public static void Blood(Rect r, Texture2D tex, float alpha, bool flip = false)
+        {
+            if (Event.current.type != EventType.Repaint) return;
+            var old = GUI.color;
+            GUI.color = new Color(1f, 1f, 1f, alpha);
+            GUI.DrawTextureWithTexCoords(r, tex, flip ? new Rect(1f, 0f, -1f, 1f) : new Rect(0f, 0f, 1f, 1f));
+            GUI.color = old;
         }
 
         public void Bar(Rect r, float t, Color fill, Color back)
@@ -196,6 +265,10 @@ namespace ZombieShooter
                 var pu = _popups[i];
                 float a = 1f - Mathf.Clamp01((pu.Age - 1f) / 0.6f);
                 var c = pu.Color; c.a = a;
+                var pr = new Rect(cx - S(200), cy + S(90) + (_popups.Count - 1 - i) * S(30) - pu.Age * S(20), S(400), S(30));
+                // Small blood flick behind the popup, flung out a little as it appears.
+                float fl = Mathf.Clamp01(pu.Age * 6f);
+                Blood(new Rect(pr.center.x - S(130) * fl, pr.y - S(14), S(260) * fl, S(60)), Gore.Flick, a * 0.85f, i % 2 == 1);
                 Text(new Rect(cx - S(200), cy + S(90) + (_popups.Count - 1 - i) * S(30) - pu.Age * S(20), S(400), S(30)), pu.Text, 22, c);
             }
 
@@ -238,8 +311,7 @@ namespace ZombieShooter
             if (boss != null && !boss.IsDead)
             {
                 float bw = Mathf.Min(W * 0.5f, S(760)), bx = (W - bw) / 2f, by = S(132);
-                Text(new Rect(bx, by - S(28), bw, S(26)), boss.Enraged ? "THE BUTCHER  —  ENRAGED" : "THE BUTCHER", 24,
-                     boss.Enraged ? new Color(1f, 0.25f, 0.15f) : new Color(1f, 0.85f, 0.8f));
+                GoreText(new Rect(bx, by - S(34), bw, S(32)), boss.Enraged ? BossEnraged : "THE BUTCHER", Gore.Kind.Boss, 38);
                 Bar(new Rect(bx, by, bw, S(14)), boss.Health / boss.MaxHealth, new Color(0.75f, 0.06f, 0.04f), new Color(0, 0, 0, 0.6f));
                 // Off-screen pointer so you always know where he is.
                 var sp = gm.Player.Cam.WorldToScreenPoint(boss.LabelPoint);
@@ -260,7 +332,7 @@ namespace ZombieShooter
             if (_bannerT > 0f && !string.IsNullOrEmpty(_banner))
             {
                 float a = Mathf.Clamp01(_bannerT / 0.6f) * Mathf.Clamp01((_bannerDur - _bannerT) / 0.3f + 0.2f);
-                Text(new Rect(0, H * 0.24f, W, S(90)), _banner, 72, new Color(1f, 0.25f, 0.2f, a));
+                GoreText(new Rect(0, H * 0.24f, W, S(90)), _banner, Gore.Kind.Banner, 74, a);
                 Text(new Rect(0, H * 0.24f + S(80), W, S(40)), _bannerSub, 26, new Color(1f, 1f, 1f, a * 0.9f));
             }
         }
@@ -270,7 +342,7 @@ namespace ZombieShooter
         void DrawBestiary(GameManager gm, float W, float H)
         {
             Fill(new Rect(0, 0, W, S(90)), new Color(0, 0, 0, 0.55f));
-            Text(new Rect(0, S(14), W, S(50)), "BESTIARY", 44, new Color(0.9f, 0.15f, 0.1f));
+            GoreText(new Rect(0, S(10), W, S(56)), "BESTIARY", Gore.Kind.Heading, 46);
             Text(new Rect(0, S(58), W, S(26)), "B / ESC / CLICK  —  back", 18, new Color(1, 1, 1, 0.7f));
             var cam = gm.Player.Cam;
             foreach (var z in gm.Showcase)
@@ -291,7 +363,7 @@ namespace ZombieShooter
         void DrawVictory(GameManager gm, float W, float H)
         {
             Fill(new Rect(0, 0, W, H), new Color(0f, 0f, 0f, 0.6f));
-            Text(new Rect(0, H * 0.2f, W, S(110)), "YOU SURVIVED", 96, new Color(1f, 0.85f, 0.4f));
+            GoreText(new Rect(0, H * 0.2f, W, S(110)), "YOU SURVIVED", Gore.Kind.Heading, 90, 1f, true);
             Text(new Rect(0, H * 0.2f + S(100), W, S(40)), "All six maps cleared. Dawn finally comes.", 26, new Color(1, 1, 1, 0.85f), TextAnchor.MiddleCenter, false);
             string stats = "KILLS " + gm.Kills + "     HEADSHOTS " + gm.Headshots + "\n" +
                            "SCORE " + gm.Score.ToString("N0") + "   (BEST " + gm.HighScore.ToString("N0") + ")";
@@ -304,7 +376,8 @@ namespace ZombieShooter
         void DrawGameOver(GameManager gm, float W, float H)
         {
             Fill(new Rect(0, 0, W, H), new Color(0.1f, 0, 0, 0.55f));
-            Text(new Rect(0, H * 0.22f, W, S(130)), "YOU DIED", 120, new Color(0.9f, 0.1f, 0.08f));
+            Blood(new Rect(W / 2f - S(560), H * 0.22f - S(110), S(1120), S(380)), Gore.Splatter, 0.55f);
+            GoreText(new Rect(0, H * 0.22f, W, S(130)), "YOU DIED", Gore.Kind.Died, 110, 1f, true);
             bool best = gm.Score >= gm.HighScore && gm.Score > 0;
             string stats = "SURVIVED TO WAVE " + gm.Wave + "\n" +
                            "KILLS " + gm.Kills + "     HEADSHOTS " + gm.Headshots + "\n" +

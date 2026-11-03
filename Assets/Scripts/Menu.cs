@@ -281,11 +281,13 @@ namespace ZombieShooter
         void DrawMain(Hud h, GameManager gm, float W, float H)
         {
             Hud.Fill(new Rect(0, 0, W, H), new Color(0, 0, 0, 0.42f));
-            Text(h, new Rect(0, h.S(95), W, h.S(140)), "DEAD ZONE", 130, new Color(0.85f, 0.12f, 0.1f));
-            Text(h, new Rect(0, h.S(225), W, h.S(40)), "SURVIVE THE NIGHT", 28, new Color(1, 1, 1, 0.75f));
-            h.Text(new Rect(0, h.S(265), W, h.S(34)), "developed by Trương Nhật Trung", 22, new Color(1f, 0.82f, 0.55f, 0.9f), TextAnchor.MiddleCenter, false);
+            // Blood spray behind the logo, then the dripping, clawed, grimy logo itself.
+            Hud.Blood(new Rect(W / 2f - h.S(640), h.S(40), h.S(1280), h.S(300)), Gore.Splatter, 0.7f);
+            h.GoreText(new Rect(0, h.S(90), W, h.S(140)), "DEAD ZONE", Gore.Kind.Logo, 180, 1f, true);
+            Text(h, new Rect(0, h.S(250), W, h.S(40)), "SURVIVE THE NIGHT", 28, new Color(1, 1, 1, 0.75f));
+            h.Text(new Rect(0, h.S(290), W, h.S(34)), "developed by Trương Nhật Trung", 22, new Color(1f, 0.82f, 0.55f, 0.9f), TextAnchor.MiddleCenter, false);
 
-            float y = DrawRows(h, _items[Page.Main], W / 2f - h.S(270), h.S(350), h.S(540), h.S(58), h.S(8), 0f);
+            float y = DrawRows(h, _items[Page.Main], W / 2f - h.S(270), h.S(372), h.S(540), h.S(58), h.S(8), 0f);
 
             if (gm.Unlocked < Levels.All.Length - 1)
                 h.Text(new Rect(0, y + h.S(14), W, h.S(26)), "NEXT LOCKED: " + Levels.All[gm.Unlocked + 1].Name + "  —  clear " + Levels.All[gm.Unlocked].Name + " (5 waves + the Butcher)",
@@ -298,7 +300,7 @@ namespace ZombieShooter
         void DrawPause(Hud h, float W, float H)
         {
             Hud.Fill(new Rect(0, 0, W, H), new Color(0, 0, 0, 0.6f));
-            Text(h, new Rect(0, h.S(170), W, h.S(100)), "PAUSED", 84, Color.white);
+            h.GoreText(new Rect(0, h.S(170), W, h.S(100)), "PAUSED", Gore.Kind.Heading, 84);
             DrawRows(h, _items[Page.Pause], W / 2f - h.S(240), h.S(320), h.S(480), h.S(56), h.S(8), 0f);
             Footer(h, W, H, "↑ ↓  select      ENTER  confirm      ESC  resume");
         }
@@ -306,7 +308,7 @@ namespace ZombieShooter
         void DrawSettings(Hud h, float W, float H)
         {
             Hud.Fill(new Rect(0, 0, W, H), new Color(0, 0, 0, 0.7f));
-            Text(h, new Rect(0, h.S(40), W, h.S(80)), "SETTINGS", 64, new Color(0.9f, 0.15f, 0.1f));
+            h.GoreText(new Rect(0, h.S(36), W, h.S(80)), "SETTINGS", Gore.Kind.Heading, 70);
             float pw = h.S(820);
             DrawRows(h, _items[Page.Settings], (W - pw) / 2f, h.S(130), pw, h.S(52), h.S(5), h.S(340));
             Footer(h, W, H, "↑ ↓  select      ◀ ▶  change  (or click / drag)      ESC  back      saved automatically");
@@ -315,7 +317,7 @@ namespace ZombieShooter
         void DrawControls(Hud h, float W, float H)
         {
             Hud.Fill(new Rect(0, 0, W, H), new Color(0, 0, 0, 0.7f));
-            Text(h, new Rect(0, h.S(60), W, h.S(80)), "CONTROLS", 64, new Color(0.9f, 0.15f, 0.1f));
+            h.GoreText(new Rect(0, h.S(60), W, h.S(80)), "CONTROLS", Gore.Kind.Heading, 64);
             string[,] binds =
             {
                 { "W A S D", "move" }, { "SHIFT", "sprint" }, { "SPACE", "jump" },
@@ -348,8 +350,12 @@ namespace ZombieShooter
                 var r = new Rect(x, y, w, rowH);
                 bool sel = i == _sel;
                 _rowRects.Add(r);
-                Hud.Fill(r, sel ? new Color(0.55f, 0.06f, 0.05f, 0.62f) : new Color(0f, 0f, 0f, 0.38f));
-                if (sel) Hud.Fill(new Rect(r.x, r.y, h.S(6), r.height), new Color(1f, 0.3f, 0.2f));
+                Hud.Fill(r, new Color(0f, 0f, 0f, sel ? 0.5f : 0.38f));
+                // Highlighted row: a bloody brush smear instead of a flat bar.
+                if (sel) Hud.Blood(new Rect(r.x - h.S(24), r.y - rowH * 0.12f, r.width + h.S(48), rowH * 1.24f), Gore.Smear, 0.95f, i % 2 == 1);
+                // Main menu: small splatters beside some of the buttons.
+                if (_page == Page.Main && i % 2 == 0)
+                    Hud.Blood(new Rect(i % 4 == 0 ? r.x - h.S(110) : r.xMax - h.S(10), r.y - h.S(6), h.S(120), rowH * 0.9f), Gore.Flick, 0.55f, i % 4 == 0);
                 var labelCol = sel ? Color.white : new Color(1, 1, 1, 0.78f);
                 var accent = new Color(1f, 0.85f, 0.4f, sel ? 1f : 0.8f);
                 float fs = rowH > h.S(55) ? 28 : 22;
