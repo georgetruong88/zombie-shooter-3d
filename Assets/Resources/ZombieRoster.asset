@@ -32,7 +32,7 @@ MonoBehaviour:
     Civilian: 0
     Height: 1
   - Name: BALD MAN
-    Prefab: {fileID: 162410, guid: 016e7bf62a334b6408f97e97b5e49ec7, type: 3}
+    Prefab: {fileID: 6749965883555051650, guid: f176a2d59023fd206a3e53e0e849afba, type: 3}
     Female: 0
     Age: 0
     Civilian: 0

@@ -110,6 +110,64 @@ namespace ZombieShooter.EditorTools
             Debug.Log($"[AssetStore] converted {n} URP materials to Standard");
         }
 
+        const string BaldFbx = "Assets/Zombie/ZombieRig.fbx", BaldPackPrefab = "Assets/Zombie/ZombieRig.prefab",
+                     BaldFixed = "Assets/Zombie/ZombieRigHumanoid.prefab";
+
+        /// <summary>
+        /// The Pxltiger pack's ZombieRig.prefab has a flattened hierarchy (no "metarig" parent above "hips"), so its
+        /// Humanoid avatar can't bind: no bones, no retargeted animation, no head to measure, and the body stayed at
+        /// its raw import size (~6 m). Rebuild it from the FBX (whose hierarchy matches the avatar) with the pack
+        /// prefab's materials copied over by renderer name.
+        /// </summary>
+        static GameObject BaldManPrefab()
+        {
+            var fbx = AssetDatabase.LoadAssetAtPath<GameObject>(BaldFbx);
+            var pack = AssetDatabase.LoadAssetAtPath<GameObject>(BaldPackPrefab);
+            if (fbx == null) return pack;
+            var inst = (GameObject)PrefabUtility.InstantiatePrefab(fbx);
+            PrefabUtility.UnpackPrefabInstance(inst, PrefabUnpackMode.Completely, InteractionMode.AutomatedAction);
+            inst.name = "ZombieRigHumanoid";
+            if (pack != null)
+            {
+                var mats = new Dictionary<string, Material[]>();
+                foreach (var r in pack.GetComponentsInChildren<Renderer>(true)) if (!mats.ContainsKey(r.name)) mats[r.name] = r.sharedMaterials;
+                foreach (var r in inst.GetComponentsInChildren<Renderer>(true))
+                    if (mats.TryGetValue(r.name, out var m)) r.sharedMaterials = m;
+                    else Debug.LogWarning("[AssetStore] bald man: no pack material for renderer " + r.name);
+            }
+            var saved = PrefabUtility.SaveAsPrefabAsset(inst, BaldFixed);
+            Object.DestroyImmediate(inst);
+            return saved;
+        }
+
+        /// <summary>CLI: rebuild the bald man and point the existing roster at it, then validate every body.</summary>
+        public static void FixBaldMan()
+        {
+            var roster = AssetDatabase.LoadAssetAtPath<ZombieRoster>("Assets/Resources/ZombieRoster.asset");
+            var bald = BaldManPrefab();
+            foreach (var b in roster.Bodies) if (b.Name == "BALD MAN") b.Prefab = bald;
+            EditorUtility.SetDirty(roster);
+            AssetDatabase.SaveAssets();
+            ValidateBodies();
+        }
+
+        /// <summary>Every roster body must bind its Humanoid avatar (head/hips/feet found) or it breaks in game.</summary>
+        public static void ValidateBodies()
+        {
+            var roster = AssetDatabase.LoadAssetAtPath<ZombieRoster>("Assets/Resources/ZombieRoster.asset");
+            foreach (var b in roster.Bodies)
+            {
+                var go = Object.Instantiate(b.Prefab);
+                var a = go.GetComponentInChildren<Animator>();
+                if (a != null) a.Rebind();
+                var head = a != null && a.isHuman ? a.GetBoneTransform(HumanBodyBones.Head) : null;
+                var hips = a != null && a.isHuman ? a.GetBoneTransform(HumanBodyBones.Hips) : null;
+                string verdict = head != null && hips != null ? "OK" : "BROKEN";
+                Debug.Log($"[Validate] {verdict} {b.Name,-20} human={(a != null && a.isHuman)} head={(head != null ? (head.position.y - go.transform.position.y).ToString("0.00") : "none")} prefab={AssetDatabase.GetAssetPath(b.Prefab)}");
+                Object.DestroyImmediate(go);
+            }
+        }
+
         static GameObject Prefab(string path)
         {
             var go = AssetDatabase.LoadAssetAtPath<GameObject>(path);
@@ -146,7 +204,7 @@ namespace ZombieShooter.EditorTools
                 new ZombieRoster.Body { Name = "ROTTING MAN", Prefab = Prefab("Assets/ZombieMale_AAB/Prefabs/ZombieMale_AAB.prefab") },
                 new ZombieRoster.Body { Name = "SHIRTLESS MAN", Prefab = Prefab("Assets/NewPunch/ShirtlessZombieFree/Prefabs/ShirtlessZombie_FREE.prefab") },
                 new ZombieRoster.Body { Name = "WOMAN", Prefab = Prefab("Assets/Female Zombie/Prefabs/Female Zombie.prefab"), Female = true },
-                new ZombieRoster.Body { Name = "BALD MAN", Prefab = Prefab("Assets/Zombie/ZombieRig.prefab") },
+                new ZombieRoster.Body { Name = "BALD MAN", Prefab = BaldManPrefab() },
                 new ZombieRoster.Body { Name = "LABOURER", Prefab = Prefab("Assets/Zombie/Prefabs/Zombie1.prefab") },
                 new ZombieRoster.Body { Name = "VAGRANT", Prefab = Prefab("Assets/Zombie/Prefabs/Zombie2.prefab") },
                 new ZombieRoster.Body { Name = "CORPSE", Prefab = Prefab("Assets/Zombie/Prefabs/Zombie3.prefab") },

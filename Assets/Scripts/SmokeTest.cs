@@ -86,7 +86,7 @@ namespace ZombieShooter
             bool flipped = !PlayerController.ThirdPerson;
             if (flipped) p.ToggleView();
             Debug.Log("[Shot] view=" + (PlayerController.ThirdPerson ? "third person" : "first person"));
-            foreach (var kind in new[] { ZombieKind.Brute, ZombieKind.Boss })
+            foreach (var kind in new ZombieKind[0])   // (range table done; see git history) 
                 foreach (var dist in new[] { 2f, 4f, 8f, 14f })
                     foreach (int gun in new[] { 1, 2 })
                     {
@@ -109,6 +109,43 @@ namespace ZombieShooter
                         Zombie.Alive.Remove(z);
                         yield return null;
                     }
+            // Bald-man Brute (stock body 3): does the visible body stay on its hitbox while walking, and does
+            // shooting what you SEE (renderer bounds centre) hit it?
+            for (int run = 0; run < 2; run++)
+            {
+                var kind = run == 0 ? ZombieKind.Brute : ZombieKind.Walker;
+                var z = Zombie.Spawn(kind, p.transform.position - Vector3.up * 0.9f + fwd * 12f, 5, _gm.WorldRoot, stock: 3);
+                var rends = z.GetComponentsInChildren<Renderer>();
+                yield return null;
+                var anm = z.GetComponentInChildren<Animator>();
+                if (anm != null && anm.isHuman)
+                {
+                    float Y(HumanBodyBones b) { var t = anm.GetBoneTransform(b); return t != null ? t.position.y - z.transform.position.y : -99f; }
+                    Debug.Log($"[Shot] bald avatar={(anm.avatar != null ? anm.avatar.name : "null")} valid={(anm.avatar != null && anm.avatar.isValid)} human={anm.isHuman} animatorObj={anm.name} children={anm.transform.childCount} first={(anm.transform.childCount > 0 ? anm.transform.GetChild(0).name : "-")}");
+                    Debug.Log($"[Shot] bald bones: head={Y(HumanBodyBones.Head):0.00} hips={Y(HumanBodyBones.Hips):0.00} footL={Y(HumanBodyBones.LeftFoot):0.00} rootScale={z.transform.localScale.x:0.00} modelScale={anm.transform.lossyScale.x:0.000}");
+                }
+                foreach (var r in rends) Debug.Log($"[Shot] bald renderer {r.name} ({r.GetType().Name}) size={r.bounds.size} centre-root={r.bounds.center - z.transform.position} enabled={r.enabled}");
+                for (float t = 0; t < 7f; t += 0.5f)
+                {
+                    yield return new WaitForSeconds(0.5f);
+                    var bnd = rends[0].bounds; foreach (var r in rends) bnd.Encapsulate(r.bounds);
+                    var off = bnd.center - z.transform.position; off.y = 0;
+                    Debug.Log($"[Shot] bald {kind} t={t:0.0} visual-offset={off.magnitude:0.00}m visualH={bnd.size.y:0.00} visualW={Mathf.Max(bnd.size.x, bnd.size.z):0.00} root={z.transform.position:F1} {z.DebugState}");
+                }
+                float hp0 = z.Health; int pellets = 0;
+                for (int s = 0; s < 4 && !z.IsDead; s++)
+                {
+                    var bnd = rends[0].bounds; foreach (var r in rends) bnd.Encapsulate(r.bounds);
+                    p.AimAt(bnd.center + Vector3.up * bnd.extents.y * 0.25f);   // where a player aims: the visible chest
+                    yield return null;
+                    _gm.Weapons.DebugFire(1);
+                    pellets += _gm.Weapons.DebugPelletsHit;
+                    yield return new WaitForSeconds(0.3f);
+                }
+                Debug.Log($"[Shot] bald {kind} hp={hp0:0} -> {z.Health:0} pelletsHit={pellets}/36 dead={z.IsDead}");
+                if (!z.IsDead) { Destroy(z.gameObject); Zombie.Alive.Remove(z); }
+                yield return new WaitForSeconds(1f);
+            }
             if (flipped) p.ToggleView();
             Debug.Log("[Shot] done");
             Application.Quit();
