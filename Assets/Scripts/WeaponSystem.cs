@@ -98,7 +98,7 @@ namespace ZombieShooter
             });
             Weapons.Add(new WeaponDef
             {
-                Name = "SHOTGUN", Damage = 17, Pellets = 9, FireInterval = 0.85f, MagSize = 6, MaxReserve = 36, Spread = 5.5f, BloomPerShot = 0f,
+                Name = "SHOTGUN", Damage = 20, Pellets = 9, FireInterval = 0.85f, MagSize = 6, MaxReserve = 48, Spread = 5.5f, BloomPerShot = 0f,
                 ReloadTime = 2.1f, Recoil = 7f, Pitch = 1f, Clip = Sfx.Shotgun, UnlockWave = 3,
                 Model = "Weapons/mossberg", Length = 0.95f, Hold = new Vector3(0.12f, -0.15f, 0.42f),
                 Rig = "Weapons/rig_akm", RigGun = "AKM_model", ReplaceRigGun = true,
@@ -303,6 +303,19 @@ namespace ZombieShooter
             PlayRig(w, w.IdleClip, 0.2f, true);
         }
 
+        /// <summary>Smoke test (-shottest): pellets of the last shot that hit a zombie, and their total damage.</summary>
+        public int DebugPelletsHit { get; private set; }
+        public float DebugDamage { get; private set; }
+
+        /// <summary>Smoke test: fire weapon <paramref name="index"/> once from the current aim (mag refilled, no cooldown).</summary>
+        public void DebugFire(int index)
+        {
+            var w = Weapons[index];
+            w.Mag = Mathf.Max(w.Mag, 1);
+            _bloom = 0f;
+            Fire(w);
+        }
+
         void Fire(WeaponDef w)
         {
             _nextFire = Time.time + w.FireInterval;
@@ -327,6 +340,7 @@ namespace ZombieShooter
 
             float spread = CurrentSpread;
             bool anyHit = false, anyHead = false;
+            DebugPelletsHit = 0; DebugDamage = 0f;
             for (int p = 0; p < w.Pellets; p++)
             {
                 // Random direction inside the spread cone (in camera space).
@@ -342,9 +356,10 @@ namespace ZombieShooter
                     if (z != null && !z.IsDead)
                     {
                         bool head = hit.collider.name == "Head";
-                        // Falloff: shotgun pellets lose damage with range.
-                        float falloff = w.Pellets > 1 ? Mathf.Clamp(1.2f - hit.distance / 25f, 0.25f, 1f) : 1f;
+                        // Falloff: shotgun pellets lose damage with range (full to ~9 m, 85% at 14 m, floor 35%).
+                        float falloff = w.Pellets > 1 ? Mathf.Clamp(1.25f - hit.distance / 35f, 0.35f, 1f) : 1f;
                         z.TakeHit(w.Damage * falloff * (head ? 2f : 1f), hit.point, dir, head);
+                        DebugPelletsHit++; DebugDamage += w.Damage * falloff * (head ? 2f : 1f);
                         anyHit = true;
                         anyHead |= head;
                     }

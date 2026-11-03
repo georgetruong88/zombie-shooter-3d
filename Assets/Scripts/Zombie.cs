@@ -197,7 +197,7 @@ namespace ZombieShooter
                     _tint = new Color(0.42f, 0.5f, 0.4f);   // bloated, grey-green
                     break;
                 case ZombieKind.Boss:
-                    _scale = 2.4f; MaxHealth = 1400 + w * 80; _speed = 2.1f; _damage = 40;
+                    _scale = 2.4f; MaxHealth = 800 + w * 45;   // ~7 close shotgun blasts on map 1, ~13 on the rooftop _speed = 2.1f; _damage = 40;
                     _tint = new Color(0.85f, 0.25f, 0.22f);   // flayed crimson
                     break;
                 default:

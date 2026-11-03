@@ -58,6 +58,7 @@ namespace ZombieShooter
 
         void Start()
         {
+            if (System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-shottest") >= 0) { StartCoroutine(ShotTest()); return; }
             if (_titleOnly) return;
             if (_animCheck) StartCoroutine(AnimCheck());
             else if (_bestiary) _gm.EnterBestiary();
@@ -72,6 +73,47 @@ namespace ZombieShooter
         ///   hipsXZ   horizontal drift range of the hips (in-place clips &lt;0.2; large = slide-and-snap)
         ///   roll     side-to-side range of the hips->chest line (big = rolling upper body)
         /// </summary>
+        /// <summary>
+        /// -shottest: stand a Brute and the Butcher (wave-5 stats) at several ranges, aim at the chest and fire the
+        /// shotgun (and rifle for comparison). Logs pellets that hit, damage per shot and shots-to-kill.
+        /// </summary>
+        System.Collections.IEnumerator ShotTest()
+        {
+            var p = _gm.Player;
+            var fwd = Vector3.ProjectOnPlane(p.Cam.transform.forward, Vector3.up).normalized;
+            if (fwd.sqrMagnitude < 0.1f) fwd = p.transform.forward;
+            // Third-person view (shoulder camera) for this run; restored at the end so prefs are unchanged.
+            bool flipped = !PlayerController.ThirdPerson;
+            if (flipped) p.ToggleView();
+            Debug.Log("[Shot] view=" + (PlayerController.ThirdPerson ? "third person" : "first person"));
+            foreach (var kind in new[] { ZombieKind.Brute, ZombieKind.Boss })
+                foreach (var dist in new[] { 2f, 4f, 8f, 14f })
+                    foreach (int gun in new[] { 1, 2 })
+                    {
+                        var z = Zombie.Spawn(kind, p.transform.position - Vector3.up * 0.9f + fwd * dist, 5, _gm.WorldRoot);
+                        yield return new WaitForSeconds(3.5f);   // let it rise out of the ground (body collider turns on)
+                        float hp0 = z.Health;
+                        int shots = 0, pellets = 0, maxPellets = _gm.Weapons.Weapons[gun].Pellets * 4;
+                        for (; shots < 4 && !z.IsDead; shots++)
+                        {
+                            p.AimAt(z.transform.position + Vector3.up * 1.0f * z.transform.localScale.y);   // chest
+                            yield return null;
+                            _gm.Weapons.DebugFire(gun);
+                            pellets += _gm.Weapons.DebugPelletsHit;
+                            yield return new WaitForSeconds(0.1f);
+                        }
+                        float dealt = hp0 - Mathf.Max(0f, z.Health);
+                        Debug.Log($"[Shot] {kind} hp={hp0:0} dist={dist}m gun={_gm.Weapons.Weapons[gun].Name} shots={shots} pelletsHit={pellets}/{maxPellets} " +
+                                  $"dmg/shot={dealt / shots:0} => ~{Mathf.CeilToInt(hp0 / Mathf.Max(1f, dealt / shots))} shots to kill");
+                        Destroy(z.gameObject);
+                        Zombie.Alive.Remove(z);
+                        yield return null;
+                    }
+            if (flipped) p.ToggleView();
+            Debug.Log("[Shot] done");
+            Application.Quit();
+        }
+
         System.Collections.IEnumerator AnimCheck()
         {
             var list = new System.Collections.Generic.List<Zombie>();
