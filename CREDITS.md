@@ -66,3 +66,6 @@ CC-BY and OGA-BY assets **require** this attribution.
 
 `tools/build_sfx.py` cuts, layers and normalizes the raw recordings into the clips in `Assets/Resources/Audio/`.
 The wind bed, wave horn, UI blips and brass-casing tinks are synthesized in code (`Sfx.cs`).
+
+## Fonts (SIL Open Font License 1.1, licence texts in Assets/Resources/Fonts/)
+- Creepster (Sideshow), Nosifer (Typomondo), Butcherman (Typomondo), Eater (Typomondo) — from Google Fonts (github.com/google/fonts)
