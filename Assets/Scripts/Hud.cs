@@ -99,16 +99,58 @@ namespace ZombieShooter
         }
 
         /// <summary>Text with a drop shadow for readability over the dark scene.</summary>
-        public void Text(Rect r, string s, float size, Color c, TextAnchor anchor = TextAnchor.MiddleCenter, bool bold = true)
+        /// <summary>
+        /// Text faces: Default (built-in sans: HUD numbers, arrows, Vietnamese), Menu (Bebas Neue: buttons, labels,
+        /// values) and Note (Special Elite typewriter: hints, descriptions). The OFL/Apache fonts lack ◀▶↑↓ and
+        /// Vietnamese letters, so anything with those stays on Default.
+        /// </summary>
+        public enum UiFont { Default, Menu, Note }
+
+        static Font _menuFont, _noteFont;
+        static bool _fontsLoaded;
+
+        static Font FontOf(UiFont f)
         {
-            _style.fontSize = S(size);
+            if (!_fontsLoaded)
+            {
+                _menuFont = Resources.Load<Font>("Fonts/BebasNeue-Regular");
+                _noteFont = Resources.Load<Font>("Fonts/SpecialElite-Regular");
+                _fontsLoaded = true;
+            }
+            return f == UiFont.Menu ? _menuFont : f == UiFont.Note ? _noteFont : null;
+        }
+
+        /// <summary>Bebas is tall and narrow: drawn a little larger than the default sans for the same visual weight.</summary>
+        static float SizeScale(UiFont f) => f == UiFont.Menu ? 1.22f : f == UiFont.Note ? 1.0f : 1f;
+
+        public void Text(Rect r, string s, float size, Color c, TextAnchor anchor = TextAnchor.MiddleCenter, bool bold = true) =>
+            Text(r, s, size, c, anchor, bold, UiFont.Default);
+
+        /// <summary>Width in pixels of <paramref name="s"/> drawn with <see cref="Text"/> (for placing arrows around values).</summary>
+        public float Measure(string s, float size, UiFont font)
+        {
+            var f = FontOf(font);
+            _style.font = f;
+            _style.fontSize = S(size * SizeScale(font));
+            _style.fontStyle = f != null ? FontStyle.Normal : FontStyle.Bold;
+            float w = _style.CalcSize(new GUIContent(s)).x;
+            _style.font = null;
+            return w;
+        }
+
+        public void Text(Rect r, string s, float size, Color c, TextAnchor anchor, bool bold, UiFont font)
+        {
+            var f = FontOf(font);
+            _style.font = f;   // null = the skin's default font
+            _style.fontSize = S(size * SizeScale(font));
             _style.alignment = anchor;
-            _style.fontStyle = bold ? FontStyle.Bold : FontStyle.Normal;
+            _style.fontStyle = f != null ? FontStyle.Normal : bold ? FontStyle.Bold : FontStyle.Normal;   // the custom faces are already weighted
             _style.normal.textColor = new Color(0, 0, 0, c.a * 0.8f);
             float o = Mathf.Max(1f, 2f * _k);
             GUI.Label(new Rect(r.x + o, r.y + o, r.width, r.height), s, _style);
             _style.normal.textColor = c;
             GUI.Label(r, s, _style);
+            _style.font = null;
         }
 
         /// <summary>
@@ -216,7 +258,7 @@ namespace ZombieShooter
             DrawGameplay(gm, W, H);
             if (gm.State == GameManager.GameState.Paused) return;   // Menu draws the pause menu on top
             if (Cursor.lockState != CursorLockMode.Locked)
-                Text(new Rect(0, H * 0.62f, W, S(40)), "CLICK TO CAPTURE MOUSE", 26, new Color(1, 1, 1, 0.8f));
+                Text(new Rect(0, H * 0.62f, W, S(40)), "CLICK TO CAPTURE MOUSE", 26, new Color(1, 1, 1, 0.8f), TextAnchor.MiddleCenter, true, UiFont.Menu);
         }
 
         void DrawGameplay(GameManager gm, float W, float H)
@@ -343,7 +385,7 @@ namespace ZombieShooter
         {
             Fill(new Rect(0, 0, W, S(90)), new Color(0, 0, 0, 0.55f));
             GoreText(new Rect(0, S(10), W, S(56)), "BESTIARY", Gore.Kind.Heading, 46);
-            Text(new Rect(0, S(58), W, S(26)), "B / ESC / CLICK  —  back", 18, new Color(1, 1, 1, 0.7f));
+            Text(new Rect(0, S(58), W, S(26)), "B / ESC / CLICK  —  back", 18, new Color(1, 1, 1, 0.7f), TextAnchor.MiddleCenter, false, UiFont.Note);
             var cam = gm.Player.Cam;
             foreach (var z in gm.Showcase)
             {
@@ -355,8 +397,8 @@ namespace ZombieShooter
                 var col = boss ? new Color(1f, 0.25f, 0.15f) : Color.white;
                 bool civilianRow = z.Kind == ZombieKind.Walker && z.Label.Contains("·") && !z.Label.Contains("OFFICE");
                 string name = civilianRow ? z.Label.Substring(z.Label.IndexOf('·') + 1).Trim() : Zombie.NameOf(z.Kind);
-                Text(new Rect(x - S(160), y - S(50), S(320), S(28)), name, boss ? 30 : civilianRow ? 16 : 22, col);
-                Text(new Rect(x - S(180), y - S(26), S(360), S(24)), civilianRow ? z.Description : Zombie.DescriptionOf(z.Kind), civilianRow ? 12 : 15, new Color(1, 1, 1, 0.75f), TextAnchor.MiddleCenter, false);
+                Text(new Rect(x - S(160), y - S(50), S(320), S(28)), name, boss ? 30 : civilianRow ? 16 : 22, col, TextAnchor.MiddleCenter, true, UiFont.Menu);
+                Text(new Rect(x - S(180), y - S(26), S(360), S(24)), civilianRow ? z.Description : Zombie.DescriptionOf(z.Kind), civilianRow ? 12 : 15, new Color(1, 1, 1, 0.75f), TextAnchor.MiddleCenter, false, UiFont.Note);
             }
         }
 
@@ -364,12 +406,12 @@ namespace ZombieShooter
         {
             Fill(new Rect(0, 0, W, H), new Color(0f, 0f, 0f, 0.6f));
             GoreText(new Rect(0, H * 0.2f, W, S(110)), "YOU SURVIVED", Gore.Kind.Heading, 90, 1f, true);
-            Text(new Rect(0, H * 0.2f + S(100), W, S(40)), "All six maps cleared. Dawn finally comes.", 26, new Color(1, 1, 1, 0.85f), TextAnchor.MiddleCenter, false);
+            Text(new Rect(0, H * 0.2f + S(100), W, S(40)), "All six maps cleared. Dawn finally comes.", 26, new Color(1, 1, 1, 0.85f), TextAnchor.MiddleCenter, false, UiFont.Note);
             string stats = "KILLS " + gm.Kills + "     HEADSHOTS " + gm.Headshots + "\n" +
                            "SCORE " + gm.Score.ToString("N0") + "   (BEST " + gm.HighScore.ToString("N0") + ")";
-            Text(new Rect(0, H * 0.5f, W, S(100)), stats, 30, Color.white);
+            Text(new Rect(0, H * 0.5f, W, S(100)), stats, 30, Color.white, TextAnchor.MiddleCenter, true, UiFont.Menu);
             float pulse = 0.75f + 0.25f * Mathf.Sin(Time.unscaledTime * 3f);
-            Text(new Rect(0, H * 0.72f, W, S(50)), "CLICK FOR THE TITLE SCREEN", 30, new Color(1f, 0.85f, 0.4f, pulse));
+            Text(new Rect(0, H * 0.72f, W, S(50)), "CLICK FOR THE TITLE SCREEN", 30, new Color(1f, 0.85f, 0.4f, pulse), TextAnchor.MiddleCenter, true, UiFont.Menu);
         }
 
 
@@ -382,10 +424,10 @@ namespace ZombieShooter
             string stats = "SURVIVED TO WAVE " + gm.Wave + "\n" +
                            "KILLS " + gm.Kills + "     HEADSHOTS " + gm.Headshots + "\n" +
                            "SCORE " + gm.Score.ToString("N0") + (best ? "   — NEW BEST!" : "   (BEST " + gm.HighScore.ToString("N0") + ")");
-            Text(new Rect(0, H * 0.45f, W, S(130)), stats, 30, Color.white);
+            Text(new Rect(0, H * 0.45f, W, S(130)), stats, 30, Color.white, TextAnchor.MiddleCenter, true, UiFont.Menu);
             float pulse = 0.75f + 0.25f * Mathf.Sin(Time.unscaledTime * 3f);
-            Text(new Rect(0, H * 0.7f, W, S(50)), "PRESS R OR CLICK TO TRY AGAIN", 34, new Color(1f, 0.85f, 0.4f, pulse));
-            Text(new Rect(0, H * 0.7f + S(52), W, S(30)), "ESC  —  MAIN MENU", 20, new Color(1, 1, 1, 0.6f));
+            Text(new Rect(0, H * 0.7f, W, S(50)), "PRESS R OR CLICK TO TRY AGAIN", 34, new Color(1f, 0.85f, 0.4f, pulse), TextAnchor.MiddleCenter, true, UiFont.Menu);
+            Text(new Rect(0, H * 0.7f + S(52), W, S(30)), "ESC  —  MAIN MENU", 20, new Color(1, 1, 1, 0.6f), TextAnchor.MiddleCenter, false, UiFont.Note);
         }
     }
 }

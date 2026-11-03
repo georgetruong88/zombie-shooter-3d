@@ -284,17 +284,17 @@ namespace ZombieShooter
             // Blood spray behind the logo, then the dripping, clawed, grimy logo itself.
             Hud.Blood(new Rect(W / 2f - h.S(640), h.S(40), h.S(1280), h.S(300)), Gore.Splatter, 0.7f);
             h.GoreText(new Rect(0, h.S(90), W, h.S(140)), "DEAD ZONE", Gore.Kind.Logo, 180, 1f, true);
-            Text(h, new Rect(0, h.S(250), W, h.S(40)), "SURVIVE THE NIGHT", 28, new Color(1, 1, 1, 0.75f));
+            h.Text(new Rect(0, h.S(250), W, h.S(40)), "S U R V I V E   T H E   N I G H T", 26, new Color(1, 1, 1, 0.8f), TextAnchor.MiddleCenter, true, Hud.UiFont.Menu);
             h.Text(new Rect(0, h.S(290), W, h.S(34)), "developed by Trương Nhật Trung", 22, new Color(1f, 0.82f, 0.55f, 0.9f), TextAnchor.MiddleCenter, false);
 
             float y = DrawRows(h, _items[Page.Main], W / 2f - h.S(270), h.S(372), h.S(540), h.S(58), h.S(8), 0f);
 
             if (gm.Unlocked < Levels.All.Length - 1)
                 h.Text(new Rect(0, y + h.S(14), W, h.S(26)), "NEXT LOCKED: " + Levels.All[gm.Unlocked + 1].Name + "  —  clear " + Levels.All[gm.Unlocked].Name + " (5 waves + the Butcher)",
-                       15, new Color(1, 1, 1, 0.45f), TextAnchor.MiddleCenter, false);
+                       17, new Color(1, 1, 1, 0.5f), TextAnchor.MiddleCenter, false, Hud.UiFont.Note);
             if (gm.HighScore > 0)
-                h.Text(new Rect(0, y + h.S(42), W, h.S(30)), "BEST SCORE  " + gm.HighScore.ToString("N0"), 20, new Color(1, 1, 1, 0.6f));
-            Footer(h, W, H, "↑ ↓  select      ◀ ▶  change map      ENTER  confirm      B  bestiary      M  music");
+                h.Text(new Rect(0, y + h.S(42), W, h.S(30)), "BEST SCORE  " + gm.HighScore.ToString("N0"), 22, new Color(1, 1, 1, 0.65f), TextAnchor.MiddleCenter, true, Hud.UiFont.Menu);
+            Footer(h, W, H, "UP/DOWN  select      LEFT/RIGHT  change map      ENTER  confirm      B  bestiary      M  music");
         }
 
         void DrawPause(Hud h, float W, float H)
@@ -302,7 +302,7 @@ namespace ZombieShooter
             Hud.Fill(new Rect(0, 0, W, H), new Color(0, 0, 0, 0.6f));
             h.GoreText(new Rect(0, h.S(170), W, h.S(100)), "PAUSED", Gore.Kind.Heading, 84);
             DrawRows(h, _items[Page.Pause], W / 2f - h.S(240), h.S(320), h.S(480), h.S(56), h.S(8), 0f);
-            Footer(h, W, H, "↑ ↓  select      ENTER  confirm      ESC  resume");
+            Footer(h, W, H, "UP/DOWN  select      ENTER  confirm      ESC  resume");
         }
 
         void DrawSettings(Hud h, float W, float H)
@@ -311,7 +311,7 @@ namespace ZombieShooter
             h.GoreText(new Rect(0, h.S(36), W, h.S(80)), "SETTINGS", Gore.Kind.Heading, 70);
             float pw = h.S(820);
             DrawRows(h, _items[Page.Settings], (W - pw) / 2f, h.S(130), pw, h.S(52), h.S(5), h.S(340));
-            Footer(h, W, H, "↑ ↓  select      ◀ ▶  change  (or click / drag)      ESC  back      saved automatically");
+            Footer(h, W, H, "UP/DOWN  select      LEFT/RIGHT  change  (or click / drag)      ESC  back      saved automatically");
         }
 
         void DrawControls(Hud h, float W, float H)
@@ -329,8 +329,8 @@ namespace ZombieShooter
             float y = h.S(170), cx = W / 2f;
             for (int i = 0; i < binds.GetLength(0); i++, y += h.S(40))
             {
-                h.Text(new Rect(cx - h.S(420), y, h.S(400), h.S(36)), binds[i, 0], 24, new Color(1f, 0.85f, 0.4f), TextAnchor.MiddleRight);
-                h.Text(new Rect(cx + h.S(30), y, h.S(420), h.S(36)), binds[i, 1], 24, new Color(1, 1, 1, 0.85f), TextAnchor.MiddleLeft, false);
+                h.Text(new Rect(cx - h.S(420), y, h.S(400), h.S(36)), binds[i, 0], 26, new Color(1f, 0.85f, 0.4f), TextAnchor.MiddleRight, true, Hud.UiFont.Menu);
+                h.Text(new Rect(cx + h.S(30), y, h.S(420), h.S(36)), binds[i, 1], 22, new Color(1, 1, 1, 0.85f), TextAnchor.MiddleLeft, false, Hud.UiFont.Note);
             }
             DrawRows(h, _items[Page.Controls], cx - h.S(160), y + h.S(30), h.S(320), h.S(54), 0f, 0f);
             Footer(h, W, H, "ESC  back");
@@ -363,17 +363,23 @@ namespace ZombieShooter
                 var zone = Rect.zero;
 
                 if (it.Value == null)
-                    h.Text(r, it.Label, fs, labelCol);   // plain button: centred
+                    h.Text(r, it.Label, fs, labelCol, TextAnchor.MiddleCenter, true, Hud.UiFont.Menu);   // plain button: centred
                 else if (valueW <= 0f)
                 {
                     // Inline: "MAP   ◀ PARKING LOT ▶"
                     zone = r;
-                    h.Text(new Rect(r.x + h.S(26), r.y, h.S(120), r.height), it.Label, fs * 0.75f, new Color(1, 1, 1, 0.55f), TextAnchor.MiddleLeft);
-                    h.Text(new Rect(r.x + h.S(90), r.y, r.width - h.S(110), r.height), "◀   " + it.Value() + "   ▶", fs, accent);
+                    h.Text(new Rect(r.x + h.S(26), r.y, h.S(120), r.height), it.Label, fs * 0.75f, new Color(1, 1, 1, 0.55f), TextAnchor.MiddleLeft, true, Hud.UiFont.Menu);
+                    // Value in Bebas, arrows (not in that font) in the default face hugging either side of it.
+                    var vr = new Rect(r.x + h.S(90), r.y, r.width - h.S(110), r.height);
+                    string val = it.Value();
+                    float half = h.Measure(val, fs, Hud.UiFont.Menu) / 2f + h.S(26);
+                    h.Text(vr, val, fs, accent, TextAnchor.MiddleCenter, true, Hud.UiFont.Menu);
+                    h.Text(new Rect(vr.center.x - half - h.S(20), r.y, h.S(30), r.height), "◀", fs * 0.8f, accent);
+                    h.Text(new Rect(vr.center.x + half - h.S(10), r.y, h.S(30), r.height), "▶", fs * 0.8f, accent);
                 }
                 else
                 {
-                    h.Text(new Rect(r.x + h.S(26), r.y, r.width - valueW, r.height), it.Label, fs, labelCol, TextAnchor.MiddleLeft);
+                    h.Text(new Rect(r.x + h.S(26), r.y, r.width - valueW, r.height), it.Label, fs, labelCol, TextAnchor.MiddleLeft, true, Hud.UiFont.Menu);
                     zone = new Rect(r.xMax - valueW - h.S(16), r.y, valueW, r.height);
                     h.Text(new Rect(zone.x, zone.y, h.S(30), zone.height), "◀", fs * 0.8f, accent);
                     h.Text(new Rect(zone.xMax - h.S(30), zone.y, h.S(30), zone.height), "▶", fs * 0.8f, accent);
@@ -382,9 +388,9 @@ namespace ZombieShooter
                         // Slider: bar + number.
                         bar = new Rect(zone.x + h.S(40), zone.center.y - h.S(5), zone.width - h.S(170), h.S(10));
                         h.Bar(bar, it.Fill(), new Color(0.85f, 0.18f, 0.12f), new Color(1, 1, 1, 0.15f));
-                        h.Text(new Rect(bar.xMax, zone.y, zone.xMax - h.S(30) - bar.xMax, zone.height), it.Value(), fs * 0.9f, accent);
+                        h.Text(new Rect(bar.xMax, zone.y, zone.xMax - h.S(30) - bar.xMax, zone.height), it.Value(), fs * 0.9f, accent, TextAnchor.MiddleCenter, true, Hud.UiFont.Menu);
                     }
-                    else h.Text(new Rect(zone.x + h.S(30), zone.y, zone.width - h.S(60), zone.height), it.Value(), fs * 0.9f, accent);
+                    else h.Text(new Rect(zone.x + h.S(30), zone.y, zone.width - h.S(60), zone.height), it.Value(), fs * 0.9f, accent, TextAnchor.MiddleCenter, true, Hud.UiFont.Menu);
                 }
                 _barRects.Add(bar);
                 _zoneRects.Add(zone);
@@ -396,7 +402,7 @@ namespace ZombieShooter
                     string note = it.Note();
                     if (!string.IsNullOrEmpty(note))
                     {
-                        h.Text(new Rect(r.x, r.yMax, r.width, h.S(24)), note, 15, new Color(1, 1, 1, 0.6f), TextAnchor.MiddleCenter, false);
+                        h.Text(new Rect(r.x, r.yMax, r.width, h.S(24)), note, 17, new Color(1, 1, 1, 0.65f), TextAnchor.MiddleCenter, false, Hud.UiFont.Note);
                         y += h.S(22);
                     }
                 }
@@ -453,6 +459,6 @@ namespace ZombieShooter
         static void Text(Hud h, Rect r, string s, float size, Color c) => h.Text(r, s, size, c);
 
         static void Footer(Hud h, float W, float H, string s) =>
-            h.Text(new Rect(0, H - h.S(56), W, h.S(30)), s, 16, new Color(1, 1, 1, 0.55f), TextAnchor.MiddleCenter, false);
+            h.Text(new Rect(0, H - h.S(56), W, h.S(30)), s, 19, new Color(1, 1, 1, 0.6f), TextAnchor.MiddleCenter, false, Hud.UiFont.Note);
     }
 }

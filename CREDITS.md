@@ -68,4 +68,6 @@ CC-BY and OGA-BY assets **require** this attribution.
 The wind bed, wave horn, UI blips and brass-casing tinks are synthesized in code (`Sfx.cs`).
 
 ## Fonts (SIL Open Font License 1.1, licence texts in Assets/Resources/Fonts/)
-- Creepster (Sideshow), Nosifer (Typomondo), Butcherman (Typomondo), Eater (Typomondo) — from Google Fonts (github.com/google/fonts)
+- Creepster (Sideshow), Nosifer (Typomondo), Butcherman (Typomondo), Eater (Typomondo) — gory headings, from Google Fonts (github.com/google/fonts)
+- Bebas Neue (Dharma Type, OFL 1.1) — menu buttons, labels and values
+- Special Elite (Astigmatic, Apache License 2.0) — menu hints and descriptions
