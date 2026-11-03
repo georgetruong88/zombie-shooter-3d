@@ -377,7 +377,7 @@ namespace ZombieShooter
         {
             Fill(new Rect(0, 0, W, H), new Color(0.1f, 0, 0, 0.55f));
             Blood(new Rect(W / 2f - S(560), H * 0.22f - S(110), S(1120), S(380)), Gore.Splatter, 0.55f);
-            GoreText(new Rect(0, H * 0.22f, W, S(130)), "YOU DIED", Gore.Kind.Died, 110, 1f, true);
+            GoreText(new Rect(0, H * 0.22f, W, S(130)), "YOU DIED", Gore.Kind.Died, 135, 1f, true);
             bool best = gm.Score >= gm.HighScore && gm.Score > 0;
             string stats = "SURVIVED TO WAVE " + gm.Wave + "\n" +
                            "KILLS " + gm.Kills + "     HEADSHOTS " + gm.Headshots + "\n" +

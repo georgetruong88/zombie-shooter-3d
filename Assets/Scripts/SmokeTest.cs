@@ -22,6 +22,7 @@ namespace ZombieShooter
         bool _showcase;
         bool _bestiary;
         bool _animCheck;
+        float _diedAt = -1f;   // smoke time of death (for -staydead)
         bool _titleOnly; // -title: stay on the title screen (screenshots) // -animcheck: measure walk-cycle float/hop/roll for every body type  // -bestiary: open the bestiary lineup, no game  // -gunshowcase: hold each gun up for screenshots   // -passive: never fire, so zombies reach and attack the player
         float _t, _nextLog, _duration = 90f, _fpsAccum;
         int _frames;
@@ -170,7 +171,10 @@ namespace ZombieShooter
                 _fpsAccum = 0f;
             }
 
-            if (_t >= _duration || _gm.State == GameManager.GameState.GameOver && _t > 5f && !_gm.Player.God)
+            // -staydead: linger 8 s on the death screen so it can be screenshot.
+            if (_gm.State == GameManager.GameState.GameOver && _diedAt < 0f) _diedAt = _t;
+            float linger = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-staydead") >= 0 ? 8f : 0f;
+            if (_t >= _duration || _gm.State == GameManager.GameState.GameOver && _t > 5f && !_gm.Player.God && _t - _diedAt >= linger)
             {
                 foreach (var zz in Zombie.Alive) Debug.Log("[Smoke] alive: " + zz.DebugState);
                 Debug.Log($"[Smoke] DONE wave={_gm.Wave} kills={_gm.Kills} headshots={_gm.Headshots} score={_gm.Score} state={_gm.State}");
