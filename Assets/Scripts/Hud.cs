@@ -5,7 +5,8 @@ namespace ZombieShooter
 {
     /// <summary>
     /// Immediate-mode (OnGUI) HUD: crosshair, hit markers, health/stamina, ammo, wave info, score,
-    /// kill popups, damage vignette, and the title / pause / game-over screens.
+    /// kill popups, damage vignette, FPS counter, and the bestiary / game-over / victory screens.
+    /// The main, pause and settings menus are drawn by <see cref="Menu"/> with the helpers exposed here.
     /// </summary>
     public class Hud : MonoBehaviour
     {
@@ -59,6 +60,9 @@ namespace ZombieShooter
             _damage = Mathf.Max(0f, _damage - dt * 1.4f);
             _hitT -= dt;
             _bannerT -= dt;
+            // FPS counter (Settings > Show FPS): averaged over half a second so it's readable.
+            _fpsFrames++; _fpsT += dt;
+            if (_fpsT >= 0.5f) { _fps = _fpsFrames / _fpsT; _fpsFrames = 0; _fpsT = 0f; }
             for (int i = _popups.Count - 1; i >= 0; i--)
             {
                 _popups[i].Age += dt;
@@ -68,9 +72,9 @@ namespace ZombieShooter
 
         // ------------------------------------------------------------------ drawing helpers
 
-        int S(float px) => Mathf.Max(1, Mathf.RoundToInt(px * _k));
+        public int S(float px) => Mathf.Max(1, Mathf.RoundToInt(px * _k));
 
-        static void Fill(Rect r, Color c)
+        public static void Fill(Rect r, Color c)
         {
             var old = GUI.color;
             GUI.color = c;
@@ -79,7 +83,7 @@ namespace ZombieShooter
         }
 
         /// <summary>Text with a drop shadow for readability over the dark scene.</summary>
-        void Text(Rect r, string s, float size, Color c, TextAnchor anchor = TextAnchor.MiddleCenter, bool bold = true)
+        public void Text(Rect r, string s, float size, Color c, TextAnchor anchor = TextAnchor.MiddleCenter, bool bold = true)
         {
             _style.fontSize = S(size);
             _style.alignment = anchor;
@@ -91,7 +95,7 @@ namespace ZombieShooter
             GUI.Label(r, s, _style);
         }
 
-        void Bar(Rect r, float t, Color fill, Color back)
+        public void Bar(Rect r, float t, Color fill, Color back)
         {
             Fill(r, back);
             Fill(new Rect(r.x, r.y, r.width * Mathf.Clamp01(t), r.height), fill);
@@ -99,10 +103,18 @@ namespace ZombieShooter
 
         // ------------------------------------------------------------------ main
 
-        void OnGUI()
+        /// <summary>Set up the shared text style and UI scale for this OnGUI pass (Menu calls it too).</summary>
+        public void BeginGUI()
         {
             if (_style == null) _style = new GUIStyle(GUI.skin.label) { wordWrap = false, clipping = TextClipping.Overflow };
             _k = Screen.height / 1080f;
+        }
+
+        float _fps, _fpsT; int _fpsFrames;
+
+        void OnGUI()
+        {
+            BeginGUI();
             var gm = GameManager.I;
             if (gm == null) return;
             float W = Screen.width, H = Screen.height;
@@ -121,17 +133,20 @@ namespace ZombieShooter
                 }
             }
 
+            if (Settings.ShowFps && Event.current.type == EventType.Repaint)
+                Text(new Rect(S(12), S(8), S(200), S(24)), Mathf.RoundToInt(_fps) + " FPS", 16, _fps < 30f ? new Color(1f, 0.4f, 0.3f) : new Color(0.6f, 1f, 0.6f), TextAnchor.MiddleLeft);
+
             switch (gm.State)
             {
-                case GameManager.GameState.Title: DrawTitle(gm, W, H); return;
+                case GameManager.GameState.Title: return;   // Menu draws the main menu
                 case GameManager.GameState.Bestiary: DrawBestiary(gm, W, H); return;
                 case GameManager.GameState.GameOver: DrawGameOver(gm, W, H); return;
                 case GameManager.GameState.Victory: DrawVictory(gm, W, H); return;
             }
 
             DrawGameplay(gm, W, H);
-            if (gm.State == GameManager.GameState.Paused) DrawPause(W, H);
-            else if (Cursor.lockState != CursorLockMode.Locked)
+            if (gm.State == GameManager.GameState.Paused) return;   // Menu draws the pause menu on top
+            if (Cursor.lockState != CursorLockMode.Locked)
                 Text(new Rect(0, H * 0.62f, W, S(40)), "CLICK TO CAPTURE MOUSE", 26, new Color(1, 1, 1, 0.8f));
         }
 
@@ -250,30 +265,6 @@ namespace ZombieShooter
             }
         }
 
-        void DrawTitle(GameManager gm, float W, float H)
-        {
-            Fill(new Rect(0, 0, W, H), new Color(0, 0, 0, 0.45f));
-            float pulse = 0.75f + 0.25f * Mathf.Sin(Time.unscaledTime * 3f);
-            Text(new Rect(0, H * 0.2f, W, S(140)), "DEAD ZONE", 130, new Color(0.85f, 0.12f, 0.1f));
-            Text(new Rect(0, H * 0.2f + S(130), W, S(40)), "SURVIVE THE NIGHT", 28, new Color(1, 1, 1, 0.75f));
-            Text(new Rect(0, H * 0.2f + S(170), W, S(34)), "developed by Trương Nhật Trung", 22, new Color(1f, 0.82f, 0.55f, 0.9f), TextAnchor.MiddleCenter, false);
-
-            string controls =
-                "WASD  move        SHIFT  sprint        SPACE  jump\n" +
-                "MOUSE  aim / shoot        R  reload        1 2 3 / WHEEL  switch weapon\n" +
-                "F  flashlight        V  1st/3rd person        M  music        ESC  pause        Headshots deal double damage";
-            Text(new Rect(0, H * 0.86f, W, S(100)), "◀ ▶  choose map\n" + controls, 16, new Color(1, 1, 1, 0.7f), TextAnchor.MiddleCenter, false);
-            // Map picker: unlocked maps selectable with arrow keys; locked ones shown greyed.
-            Text(new Rect(0, H * 0.43f, W, S(34)), "MAP " + (gm.LevelIndex + 1) + " / " + Levels.All.Length, 18, new Color(1, 1, 1, 0.6f));
-            Text(new Rect(0, H * 0.43f + S(26), W, S(50)), (gm.LevelIndex > 0 ? "◀   " : "     ") + gm.Level.Name + (gm.LevelIndex < gm.Unlocked ? "   ▶" : "     "), 40, new Color(1f, 0.9f, 0.7f));
-            Text(new Rect(0, H * 0.43f + S(72), W, S(28)), gm.Level.Tagline, 20, new Color(1, 1, 1, 0.75f), TextAnchor.MiddleCenter, false);
-            if (gm.Unlocked < Levels.All.Length - 1)
-                Text(new Rect(0, H * 0.43f + S(100), W, S(26)), "NEXT LOCKED: " + Levels.All[gm.Unlocked + 1].Name + "  —  clear " + Levels.All[gm.Unlocked].Name + " (5 waves + the Butcher)", 15, new Color(1, 1, 1, 0.45f), TextAnchor.MiddleCenter, false);
-            Text(new Rect(0, H * 0.72f, W, S(50)), "CLICK TO START", 38, new Color(1f, 0.85f, 0.4f, pulse));
-            Text(new Rect(0, H * 0.72f + S(46), W, S(30)), "B  —  BESTIARY (see every zombie, including the boss)", 20, new Color(1, 1, 1, 0.75f));
-            if (gm.HighScore > 0)
-                Text(new Rect(0, H * 0.72f + S(80), W, S(30)), "BEST SCORE  " + gm.HighScore.ToString("N0"), 20, new Color(1, 1, 1, 0.6f));
-        }
 
         /// <summary>Names and descriptions floating over each zombie in the bestiary lineup.</summary>
         void DrawBestiary(GameManager gm, float W, float H)
@@ -309,13 +300,6 @@ namespace ZombieShooter
             Text(new Rect(0, H * 0.72f, W, S(50)), "CLICK FOR THE TITLE SCREEN", 30, new Color(1f, 0.85f, 0.4f, pulse));
         }
 
-        void DrawPause(float W, float H)
-        {
-            Fill(new Rect(0, 0, W, H), new Color(0, 0, 0, 0.6f));
-            Text(new Rect(0, H * 0.32f, W, S(90)), "PAUSED", 80, Color.white);
-            Text(new Rect(0, H * 0.32f + S(100), W, S(40)), "MOUSE SENSITIVITY  " + PlayerController.Sensitivity.ToString("0.00") + "   ( - / + )", 24, new Color(1, 1, 1, 0.8f));
-            Text(new Rect(0, H * 0.32f + S(150), W, S(40)), "CLICK OR ESC TO RESUME     M MUSIC ON/OFF     Q TO QUIT", 24, new Color(1f, 0.85f, 0.4f));
-        }
 
         void DrawGameOver(GameManager gm, float W, float H)
         {
@@ -328,6 +312,7 @@ namespace ZombieShooter
             Text(new Rect(0, H * 0.45f, W, S(130)), stats, 30, Color.white);
             float pulse = 0.75f + 0.25f * Mathf.Sin(Time.unscaledTime * 3f);
             Text(new Rect(0, H * 0.7f, W, S(50)), "PRESS R OR CLICK TO TRY AGAIN", 34, new Color(1f, 0.85f, 0.4f, pulse));
+            Text(new Rect(0, H * 0.7f + S(52), W, S(30)), "ESC  —  MAIN MENU", 20, new Color(1, 1, 1, 0.6f));
         }
     }
 }

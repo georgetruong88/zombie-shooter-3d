@@ -16,7 +16,8 @@ namespace ZombieShooter
     /// </summary>
     public class Music : MonoBehaviour
     {
-        const float Volume = 0.42f, FadeTime = 2.5f;
+        const float BaseVolume = 0.42f, FadeTime = 2.5f;
+        static float Volume => BaseVolume * Settings.MusicVolume;   // Settings > Music volume
         const string PrefKey = "ZombieShooter.Music";
 
         AudioSource _a, _b;       // _a = current, _b = fading out
@@ -65,8 +66,9 @@ namespace ZombieShooter
             // Cross-fade, ducking while paused and fading to silence when disabled.
             float target = !Enabled ? 0f : Volume * (gm.State == GameManager.GameState.Paused ? 0.35f : 1f);
             float step = Time.unscaledDeltaTime / FadeTime;
-            _a.volume = Mathf.MoveTowards(_a.volume, target, step * Volume * 1.5f);
-            _b.volume = Mathf.MoveTowards(_b.volume, 0f, step * Volume);
+            // Fade rate uses the base level so a volume change in Settings glides instead of stalling at 0.
+            _a.volume = Mathf.MoveTowards(_a.volume, target, step * BaseVolume * 1.5f);
+            _b.volume = Mathf.MoveTowards(_b.volume, 0f, step * BaseVolume);
             if (_b.isPlaying && _b.volume <= 0.001f) _b.Stop();
         }
 

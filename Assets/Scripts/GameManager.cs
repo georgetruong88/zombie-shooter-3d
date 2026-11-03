@@ -50,18 +50,22 @@ namespace ZombieShooter
         int _toSpawn;
         bool _bossPending;
         float _spawnT, _lockedAt, _gameOverAt;
+        int _menuFrame = -1;   // frame the menu changed state: the key that did it (ESC, B) must not also act here
 
         void Awake()
         {
             if (I != null && I != this) { Destroy(gameObject); return; }
             I = this;
-            Application.targetFrameRate = 120;
+            Settings.Load();
+            Settings.ApplyLive();   // volume, vsync / frame cap (camera options apply once the player exists)
             HighScore = PlayerPrefs.GetInt(HighScoreKey, 0);
 
             Sfx.Init();
             Hud = gameObject.AddComponent<Hud>();
             gameObject.AddComponent<Music>();   // adaptive CC0 soundtrack (M toggles)
-            LowGraphics = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-lowgfx") >= 0;
+            gameObject.AddComponent<Menu>();    // main / pause / settings / controls screens
+            _lowGfxFlag = System.Array.IndexOf(System.Environment.GetCommandLineArgs(), "-lowgfx") >= 0;
+            LowGraphics = _lowGfxFlag || Settings.LowGraphics;
             ConfigureQuality();
 
             // Night ambience: recorded crickets + crows bed, with the synthesized wind layered quietly under it.
@@ -92,10 +96,27 @@ namespace ZombieShooter
                 LevelIndex = Mathf.Clamp(lv, 0, Levels.All.Length - 1);   // testing: any map
             BuildWorld();
             SmokeTest.AttachIfRequested(this);
+            Settings.ApplyLive();
         }
 
         /// <summary>True when started with -lowgfx (software GL / weak GPUs): no shadows, AO or heavy post effects.</summary>
         public static bool LowGraphics { get; private set; }
+        static bool _lowGfxFlag;
+
+        /// <summary>
+        /// Settings > Graphics. Shadows/light count switch immediately; the render path and post effects are part
+        /// of the world, so on the title screen the scene is rebuilt now, mid-run it takes effect on the next map load.
+        /// </summary>
+        public void SetLowGraphics(bool low)
+        {
+            Settings.LowGraphics = low;
+            bool now = _lowGfxFlag || low;
+            if (now == LowGraphics) return;
+            LowGraphics = now;
+            ConfigureQuality();
+            if (State == GameState.Title) RebuildWorld();
+            else if (Player != null) Player.Cam.renderingPath = LowGraphics ? RenderingPath.Forward : RenderingPath.DeferredShading;
+        }
 
         /// <summary>The root that holds everything rebuilt on restart (decals and casings parent here too).</summary>
         public Transform WorldRoot => _world;
@@ -169,6 +190,7 @@ namespace ZombieShooter
         public void EnterBestiary()
         {
             State = GameState.Bestiary;
+            _menuFrame = Time.frameCount;
             var p = Player.transform;
             var fwd = Vector3.ProjectOnPlane(p.forward, Vector3.up).normalized;
             if (fwd.sqrMagnitude < 0.01f) fwd = Vector3.forward;
@@ -309,7 +331,7 @@ namespace ZombieShooter
         }
 
         /// <summary>Title screen: step through unlocked maps (the scenery behind the title changes with it).</summary>
-        void SelectLevel(int delta)
+        public void SelectLevel(int delta)
         {
             int n = Mathf.Clamp(LevelIndex + delta, 0, Unlocked);
             if (n == LevelIndex) return;
@@ -365,8 +387,27 @@ namespace ZombieShooter
             UnlockCursor();
         }
 
-        void Resume()
+        /// <summary>Pause menu > Restart map: replay the current map from wave 1.</summary>
+        public void RestartFromPause()
         {
+            SaveHighScore();
+            AudioListener.pause = false;
+            Restart();
+        }
+
+        /// <summary>Pause menu > Main menu: abandon the run (best score still counts) and go back to the title.</summary>
+        public void QuitToTitle()
+        {
+            SaveHighScore();
+            AudioListener.pause = false;
+            RebuildWorld();   // also resets time scale
+            State = GameState.Title;
+            UnlockCursor();
+        }
+
+        public void Resume()
+        {
+            _menuFrame = Time.frameCount;
             State = _stateBeforePause;
             Time.timeScale = 1f;
             AudioListener.pause = false;
@@ -398,30 +439,20 @@ namespace ZombieShooter
             switch (State)
             {
                 case GameState.Title:
-                    if (Input.GetKeyDown(KeyCode.LeftArrow) || Input.GetKeyDown(KeyCode.A)) SelectLevel(-1);
-                    if (Input.GetKeyDown(KeyCode.RightArrow) || Input.GetKeyDown(KeyCode.D)) SelectLevel(1);
-                    if (Input.GetKeyDown(KeyCode.B)) EnterBestiary();
-                    else if (Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.Return) || Input.GetKeyDown(KeyCode.Space)) StartGame();
-                    break;
+                case GameState.Paused:
+                    break;   // the Menu component owns input on the main and pause menus
 
                 case GameState.Bestiary:
                     Player.AimAt(_bestiaryLook);
-                    if (Input.GetKeyDown(KeyCode.B) || Input.GetKeyDown(KeyCode.Escape) || Input.GetMouseButtonDown(0)) ExitBestiary();
+                    if (Time.frameCount != _menuFrame && (Input.GetKeyDown(KeyCode.B) || Input.GetKeyDown(KeyCode.Escape) || Input.GetMouseButtonDown(0))) ExitBestiary();
                     break;
 
                 case GameState.Playing:
                 case GameState.Intermission:
-                    if (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.P)) { Pause(); break; }
+                    if (Time.frameCount != _menuFrame && (Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.P))) { Pause(); break; }
                     // Re-capture the mouse if the editor/OS released it.
                     if (Cursor.lockState != CursorLockMode.Locked && Input.GetMouseButtonDown(0)) LockCursor();
                     UpdateWaves(Time.deltaTime);
-                    break;
-
-                case GameState.Paused:
-                    if (Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.Escape) || Input.GetKeyDown(KeyCode.P)) Resume();
-                    if (Input.GetKeyDown(KeyCode.Equals) || Input.GetKeyDown(KeyCode.KeypadPlus)) PlayerController.Sensitivity = Mathf.Min(10f, PlayerController.Sensitivity + 0.25f);
-                    if (Input.GetKeyDown(KeyCode.Minus) || Input.GetKeyDown(KeyCode.KeypadMinus)) PlayerController.Sensitivity = Mathf.Max(0.25f, PlayerController.Sensitivity - 0.25f);
-                    if (Input.GetKeyDown(KeyCode.Q)) Application.Quit();
                     break;
 
                 case GameState.Victory:
@@ -433,7 +464,8 @@ namespace ZombieShooter
                     break;
 
                 case GameState.GameOver:
-                    if (Time.unscaledTime - _gameOverAt > 1.5f && (Input.GetKeyDown(KeyCode.R) || Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.Return)))
+                    if (Time.unscaledTime - _gameOverAt > 1.5f && Input.GetKeyDown(KeyCode.Escape)) QuitToTitle();   // main menu
+                    else if (Time.unscaledTime - _gameOverAt > 1.5f && (Input.GetKeyDown(KeyCode.R) || Input.GetMouseButtonDown(0) || Input.GetKeyDown(KeyCode.Return)))
                         Restart();
                     break;
             }

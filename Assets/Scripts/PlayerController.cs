@@ -12,7 +12,8 @@ namespace ZombieShooter
     public class PlayerController : MonoBehaviour
     {
         public const float MaxHealth = 100f;
-        public static float Sensitivity = 2f;   // adjustable from the pause menu with +/- keys
+        /// <summary>Mouse sensitivity, stored with the other options (Settings menu).</summary>
+        public static float Sensitivity { get => Settings.Sensitivity; set => Settings.Sensitivity = value; }
 
         const float WalkSpeed = 6f, SprintSpeed = 9.5f, JumpHeight = 1.1f, Gravity = 20f;
 
@@ -53,7 +54,7 @@ namespace ZombieShooter
             var camGo = new GameObject("Player Camera") { tag = "MainCamera" };
             camGo.transform.SetParent(Head, false);
             Cam = camGo.AddComponent<Camera>();
-            Cam.fieldOfView = 75f;
+            Cam.fieldOfView = Settings.Fov;
             Cam.nearClipPlane = 0.03f;
             Cam.farClipPlane = 160f;
             Cam.clearFlags = CameraClearFlags.SolidColor;
@@ -88,10 +89,13 @@ namespace ZombieShooter
             ApplyViewMode();
         }
 
+        /// <summary>Settings > Field of view changed: re-apply it for the current view.</summary>
+        public void ApplyFov() { if (Cam != null) Cam.fieldOfView = ThirdPerson ? Settings.Fov - 5f : Settings.Fov; }
+
         void ApplyViewMode()
         {
             Head.localPosition = new Vector3(0, ThirdPerson ? TpsPivot : FpsEye, 0);
-            Cam.fieldOfView = ThirdPerson ? 70f : 75f;
+            Cam.fieldOfView = ThirdPerson ? Settings.Fov - 5f : Settings.Fov;
             Body.SetVisible(ThirdPerson);
             GetComponent<WeaponSystem>()?.SetThirdPerson(ThirdPerson);
         }
@@ -188,7 +192,7 @@ namespace ZombieShooter
 
             // --- Look ---
             _yaw += Input.GetAxisRaw("Mouse X") * Sensitivity;
-            _pitch -= Input.GetAxisRaw("Mouse Y") * Sensitivity;
+            _pitch -= Input.GetAxisRaw("Mouse Y") * Sensitivity * (Settings.InvertY ? -1f : 1f);
             _pitch = Mathf.Clamp(_pitch, -85f, 85f);
 
             // --- Move ---

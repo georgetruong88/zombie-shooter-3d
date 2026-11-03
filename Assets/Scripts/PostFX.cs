@@ -11,7 +11,9 @@ namespace ZombieShooter
     public static class PostFX
     {
         static Vignette _vignette;
+        static ColorGrading _grading;
         static float _baseVignette;
+        const float BaseExposure = 0.55f;
 
         public static void Setup(Camera cam, Transform parent, bool low, float temperature = -14f)
         {
@@ -38,7 +40,8 @@ namespace ZombieShooter
             var grading = profile.AddSettings<ColorGrading>();
             grading.gradingMode.Override(GradingMode.HighDefinitionRange);
             grading.tonemapper.Override(Tonemapper.ACES);
-            grading.postExposure.Override(0.55f);
+            grading.postExposure.Override(BaseExposure + Settings.Brightness);   // Settings > Brightness offsets it
+            _grading = grading;
             grading.temperature.Override(temperature);   // per map: cold moonlight, colder hospital, warm dawn
             grading.tint.Override(4f);
             grading.saturation.Override(-18f);      // bleak, desaturated
@@ -85,6 +88,12 @@ namespace ZombieShooter
             volume.isGlobal = true;
             volume.priority = 10f;
             volume.sharedProfile = profile;
+        }
+
+        /// <summary>Settings > Brightness: exposure offset (-1..+1 stops) on top of the per-map grade.</summary>
+        public static void SetBrightness(float offset)
+        {
+            if (_grading != null) _grading.postExposure.value = BaseExposure + offset;
         }
 
         /// <summary>Tightens the (black) vignette as the player takes damage (0..1); the HUD adds the red tint.</summary>
