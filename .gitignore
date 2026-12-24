@@ -30,3 +30,9 @@
 /Assets/DenysAlmaral.meta
 /Assets/Kevin Iglesias/
 /Assets/Kevin Iglesias.meta
+
+# files >95MB (GitHub limit)
+/Builds/Linux/DeadZone_Data/resources.assets.resS
+/Builds/Windows/DeadZone_Data/resources.assets.resS
+/Library/PackageCache/com.unity.burst@2f3d916873ea/.Runtime/libburst-llvm-21.dylib
+/Library/PlayerDataCache/Win642/Data/resources.assets.resS
